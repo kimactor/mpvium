@@ -624,7 +624,7 @@ private fun JavTagsCard(item: JavLibraryItem) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             values.forEach { value ->
-              val onClick = if (label == actressLabel) {
+              val onClick: (() -> Unit)? = if (label == actressLabel) {
                 { backstack.add(JavPerformerScreen(value)) }
               } else {
                 null
