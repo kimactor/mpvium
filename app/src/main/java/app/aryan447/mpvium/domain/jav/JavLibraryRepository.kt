@@ -3,6 +3,8 @@ package app.aryan447.mpvium.domain.jav
 import app.aryan447.mpvium.database.dao.JavDao
 import app.aryan447.mpvium.database.dao.LibraryIndexDao
 import app.aryan447.mpvium.database.dao.PlaybackStateDao
+import app.aryan447.mpvium.database.dao.WatchSessionDao
+import app.aryan447.mpvium.database.dao.WatchSummary
 import app.aryan447.mpvium.database.entities.JavFileEntity
 import app.aryan447.mpvium.database.entities.JavItemEntity
 import app.aryan447.mpvium.database.entities.PlaybackStateEntity
@@ -17,6 +19,7 @@ class JavLibraryRepository(
   private val javDao: JavDao,
   private val libraryIndexDao: LibraryIndexDao,
   private val playbackStateDao: PlaybackStateDao,
+  private val watchSessionDao: WatchSessionDao,
   private val subtitleRepository: JavSubtitleRepository,
   private val json: Json,
 ) {
@@ -24,11 +27,18 @@ class JavLibraryRepository(
     val metadata = javDao.getAllItems().associateBy { it.code }
     val index = libraryIndexDao.getAll().associateBy { it.path }
     val playback = playbackStateDao.getAllPlaybackStates().associateBy { it.mediaTitle }
+    val summaries = watchSessionDao.summaries(PLAY_COUNT_THRESHOLD_MS).associateBy { it.mediaTitle }
     val items = javDao.getAllFiles()
       .mapNotNull { file ->
         val entity = index[file.path] ?: return@mapNotNull null
         val video = entity.toVideo()
-        file.toItem(video, metadata[file.code], playback[video.displayName] ?: playback[video.title])
+        val summary = summaries[video.displayName] ?: summaries[video.title]
+        file.toItem(
+          video = video,
+          metadata = metadata[file.code],
+          playbackState = playback[video.displayName] ?: playback[video.title],
+          summary = summary,
+        )
       }
     val subtitleCodes = subtitleRepository.codesWithChineseSubtitles(items.map { it.code to it.video.path })
     items
@@ -45,7 +55,9 @@ class JavLibraryRepository(
     val video = entity.toVideo()
     val playback = playbackStateDao.getVideoDataByTitle(video.displayName)
       ?: playbackStateDao.getVideoDataByTitle(video.title)
-    file.toItem(video, metadata, playback)
+    val summary = watchSessionDao.summaries(PLAY_COUNT_THRESHOLD_MS)
+      .firstOrNull { it.mediaTitle == video.displayName || it.mediaTitle == video.title }
+    file.toItem(video, metadata, playback, summary)
       .copy(hasChineseSubtitle = subtitleRepository.hasChinese(code, video.path))
   }
 
@@ -53,6 +65,7 @@ class JavLibraryRepository(
     video: Video,
     metadata: JavItemEntity?,
     playbackState: PlaybackStateEntity?,
+    summary: WatchSummary?,
   ): JavLibraryItem = JavLibraryItem(
     file = this,
     metadata = metadata,
@@ -60,10 +73,17 @@ class JavLibraryRepository(
     actresses = metadata?.let { it.decodeList(it.actressesJson) }.orEmpty(),
     genres = metadata?.let { it.decodeList(it.genresJson) }.orEmpty(),
     playbackState = playbackState,
+    playCount = summary?.playCount ?: 0,
+    totalWatchedMs = summary?.watchedMs ?: 0L,
+    lastWatchedAt = summary?.lastWatchedAt,
   )
 
   private fun JavItemEntity.decodeList(value: String?): List<String> {
     if (value.isNullOrBlank()) return emptyList()
     return runCatching { json.decodeFromString<List<String>>(value) }.getOrDefault(emptyList())
+  }
+
+  private companion object {
+    const val PLAY_COUNT_THRESHOLD_MS = 60_000L
   }
 }
