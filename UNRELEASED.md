@@ -31,6 +31,7 @@
 
 ### Fixed
 
+- Seeking no longer freezes the player on high-bitrate videos; seek commands are serialized and gesture handling no longer blocks on mpv property reads.
 - Repeated seekbar drags no longer freeze the player; mpv property polling and background MediaSession updates stay off the main thread.
 - Modern player layout custom action buttons scale consistently with built-in controls.
 - Shader peek upscale chip no longer covers top-right player buttons when smart skip is absent.
