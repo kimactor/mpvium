@@ -56,7 +56,7 @@ class WatchSessionTracker(
     var playing = false
     var lastTickAt = elapsed()
 
-    fun persist() {
+    suspend fun persist() {
       val current = session ?: return
       if (current.id == 0L) {
         session = current
