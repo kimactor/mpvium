@@ -258,6 +258,7 @@ class PlayerActivity :
   private var noisyReceiverRegistered = false
   private var mpvInitialized = false // Track MPV initialization state
   private var savePlaybackStateJob: Job? = null // Track ongoing save job
+  @Volatile
   private var lastSavedCheckpointPosition: Int? = null
   private var periodicCheckpointJob: Job? = null
   private var trackObserverJob: Job? = null
@@ -2189,31 +2190,31 @@ class PlayerActivity :
     val snapshotIdentifier = mediaIdentifier
     if (snapshotIdentifier.isBlank()) return null
 
-    // Snapshot mutable playback values on the main thread before launching IO work
-    val snapshotPos = viewModel.pos ?: runCatching { MPVLib.getPropertyInt("time-pos") }.getOrNull() ?: 0
-    val snapshotDuration = viewModel.duration ?: runCatching { MPVLib.getPropertyInt("duration") }.getOrNull() ?: 0
-    val snapshotSid = player.sid
-    val snapshotSecondarySid = player.secondarySid
-    val snapshotAid = player.aid
-    val snapshotExternalSubs = viewModel.externalSubtitles.joinToString("|")
-    val snapshotWatchedThreshold = browserPreferences.watchedThreshold.get()
-    val snapshotSavePositionEnabled = playerPreferences.savePositionOnQuit.get()
-
-    // Snapshot MPV properties on main thread to avoid accessing MPV after destruction on IO thread
-    val snapshotSpeed = runCatching { MPVLib.getPropertyDouble("speed") }.getOrNull() ?: DEFAULT_PLAYBACK_SPEED
-    val snapshotVideoZoom = runCatching { MPVLib.getPropertyDouble("video-zoom")?.toFloat() }.getOrNull() ?: 0f
-    val snapshotSubDelay = runCatching {
-      ((MPVLib.getPropertyDouble("sub-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt()
-    }.getOrNull() ?: 0
-    val snapshotSubSpeed = runCatching { MPVLib.getPropertyDouble("sub-speed") }.getOrNull() ?: DEFAULT_SUB_SPEED
-    val snapshotAudioDelay = runCatching {
-      ((MPVLib.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt()
-    }.getOrNull() ?: 0
-
     // Launch new save job in applicationScope so activity destruction cannot cancel it
-    // Do NOT cancel previous jobs, allowing ongoing writes to complete cleanly
+    // Do NOT cancel previous jobs, allowing ongoing writes to complete cleanly.
+    // Every mpv property read stays inside this IO scope: the checkpoint calls this
+    // from the main looper, and a blocking getPropertyString("sid") there ANR'd
+    // MIDV-999 while a seek held mpv's core lock (2026-11-30).
     val job = applicationScope.launch {
       runCatching {
+        val snapshotPos = viewModel.pos ?: runCatching { MPVLib.getPropertyInt("time-pos") }.getOrNull() ?: 0
+        val snapshotDuration = viewModel.duration ?: runCatching { MPVLib.getPropertyInt("duration") }.getOrNull() ?: 0
+        val snapshotSid = player.sid
+        val snapshotSecondarySid = player.secondarySid
+        val snapshotAid = player.aid
+        val snapshotExternalSubs = viewModel.externalSubtitles.joinToString("|")
+        val snapshotWatchedThreshold = browserPreferences.watchedThreshold.get()
+        val snapshotSavePositionEnabled = playerPreferences.savePositionOnQuit.get()
+        val snapshotSpeed = runCatching { MPVLib.getPropertyDouble("speed") }.getOrNull() ?: DEFAULT_PLAYBACK_SPEED
+        val snapshotVideoZoom = runCatching { MPVLib.getPropertyDouble("video-zoom")?.toFloat() }.getOrNull() ?: 0f
+        val snapshotSubDelay = runCatching {
+          ((MPVLib.getPropertyDouble("sub-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt()
+        }.getOrNull() ?: 0
+        val snapshotSubSpeed = runCatching { MPVLib.getPropertyDouble("sub-speed") }.getOrNull() ?: DEFAULT_SUB_SPEED
+        val snapshotAudioDelay = runCatching {
+          ((MPVLib.getPropertyDouble("audio-delay") ?: 0.0) * MILLISECONDS_TO_SECONDS).toInt()
+        }.getOrNull() ?: 0
+
         val oldState = playbackStateRepository.getVideoDataByTitle(snapshotIdentifier)
         val previousPosition = oldState?.lastPosition ?: lastSavedPositions[snapshotIdentifier]
 
@@ -2351,10 +2352,8 @@ class PlayerActivity :
             savePositionEnabled = savePositionEnabled,
           )
         ) {
-          withContext(Dispatchers.Main) {
-            if (!player.isExiting && fileName.isNotBlank()) {
-              saveVideoPlaybackState(fileName)
-            }
+          if (!player.isExiting && fileName.isNotBlank()) {
+            saveVideoPlaybackState(fileName)
           }
         }
       }
