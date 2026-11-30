@@ -118,6 +118,7 @@ class JavMetadataRepository(
       kind == JavCodeKind.DATED
 
     var best: JavMetadata? = null
+    var dmmTried = false
     val errors = mutableListOf<JavSourceException>()
 
     suspend fun trySource(recordError: Boolean = true, block: suspend () -> JavMetadata) {
@@ -155,26 +156,39 @@ class JavMetadataRepository(
       }
     }
 
+    suspend fun finishIfComplete(): JavMetadata? {
+      val current = best?.takeIf { it.isComplete() } ?: return null
+      if (kind == JavCodeKind.STANDARD &&
+        !dmmTried &&
+        current.performers.none { !it.avatarUrl.isNullOrBlank() }
+      ) {
+        dmmTried = true
+        trySource(recordError = false) { dmmSource.fetch(code) }
+      }
+      return best ?: current
+    }
+
     // FC2, amateur and dated codes are not in the DMM catalogue; JavDB is their only source.
     // Try it first when enabled, then keep the JavBus fallback for codes it does not carry.
     if (javDbEnabled && preferJavDb) {
       tryJavDb(recordError = true)
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     trySource { javBusSource.fetch(code) }
-    best?.takeIf { it.isComplete() }?.let { return it }
+    finishIfComplete()?.let { return it }
 
     if (kind == JavCodeKind.STANDARD) {
+      dmmTried = true
       trySource { dmmSource.fetch(code) }
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     if (javDbEnabled && !preferJavDb) {
       // JavDB is optional enrichment for standard codes. The page fallback keeps it useful
       // without an account and never hides a real JavBus/DMM answer.
       tryJavDb(recordError = false)
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     best?.let { return it }
