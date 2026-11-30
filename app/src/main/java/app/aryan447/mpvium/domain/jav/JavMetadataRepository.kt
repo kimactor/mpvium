@@ -68,7 +68,7 @@ class JavMetadataRepository(
       val performers = metadata.performers.ifEmpty {
         metadata.actresses.map { JavPerformerRef(name = it, source = metadata.source) }
       }
-      android.util.Log.e(
+      android.util.Log.d(
         "JavMetadataRepo",
         "scraped $code performers=${performers.size} avatars=${performers.count { !it.avatarUrl.isNullOrBlank() }}",
       )
