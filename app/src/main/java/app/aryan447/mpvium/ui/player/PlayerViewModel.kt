@@ -30,6 +30,7 @@ import `is`.xyz.mpv.MPVLib
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -253,6 +254,15 @@ class PlayerViewModel(
   // Audio state
   val currentVolume = MutableStateFlow(host.audioManager.getStreamVolume(AudioManager.STREAM_MUSIC))
   private val volumeBoostCap by MPVLib.propInt["volume-max"].collectAsState(viewModelScope)
+
+  // Cached mpv properties for the gesture path. Reading them directly from a
+  // pointer handler blocks the main thread whenever mpv holds its core lock
+  // (for example during a seek), which was the direct cause of the MIDV-999 ANR.
+  val mpvVolume by MPVLib.propInt["volume"].collectAsState(viewModelScope)
+  val videoOutAspect by MPVLib.propDouble["video-params/aspect"].collectAsState(viewModelScope)
+  val videoRotation by MPVLib.propInt["video-params/rotate"].collectAsState(viewModelScope)
+  val subtitlePosition by MPVLib.propInt["sub-pos"].collectAsState(viewModelScope)
+  val subtitleScale by MPVLib.propFloat["sub-scale"].collectAsState(viewModelScope)
 
   init {
     // Poll precise position only when playing. This loop reads a blocking mpv property;
@@ -482,7 +492,7 @@ class PlayerViewModel(
           MPVLib.setPropertyString("volume-max", maxVol.toString())
 
           // Clamp current volume if it exceeds the new limit
-          val currentMpvVol = MPVLib.getPropertyInt("volume") ?: 100
+          val currentMpvVol = mpvVolume ?: 100
           if (currentMpvVol > maxVol) {
             MPVLib.setPropertyInt("volume", maxVol)
           }
@@ -1456,6 +1466,38 @@ class PlayerViewModel(
   // execute after a newer one and yank playback backwards.
   private val seekSequence = AtomicInteger(0)
 
+  /**
+   * One conflated queue for absolute seeks. Only one mpv seek command may be in
+   * flight at a time: parallel commands block on mpv's core lock, and a drag
+   * used to leave a dozen IO workers stuck in MPVLib.command until the UI ANR'd.
+   */
+  private val seekRequests = Channel<SeekRequest>(Channel.CONFLATED)
+  private val seekMutex = Mutex()
+  private val seekWorkerJob = viewModelScope.launch(Dispatchers.IO) {
+    for (first in seekRequests) {
+      var request = first
+      while (true) {
+        val next = seekRequests.tryReceive().getOrNull() ?: break
+        request = when {
+          request.isFinal && !next.isFinal -> request
+          else -> next
+        }
+      }
+      if (request.sequence != seekSequence.get()) continue
+      val applied = dispatchAbsoluteSeek(
+        position = request.position,
+        isScrubbing = request.isScrubbing,
+        sequence = request.sequence,
+        cachedDuration = request.cachedDuration,
+        forceExact = request.exact,
+      )
+      if (applied && request.resumeAfter) {
+        withContext(Dispatchers.Main) { host.requestAudioFocus() }
+        MPVLib.setPropertyBoolean("pause", false)
+      }
+    }
+  }
+
   fun seekBy(offset: Int) {
     coalesceSeek(offset)
   }
@@ -1468,38 +1510,51 @@ class PlayerViewModel(
       lastScrubSeekUptimeMs = now
     }
     val sequence = seekSequence.incrementAndGet()
-    val cachedDuration = duration
-    viewModelScope.launch(Dispatchers.IO) {
-      dispatchAbsoluteSeek(position, isScrubbing, sequence, cachedDuration, forceExact = exact)
-    }
+    seekRequests.trySend(
+      SeekRequest(
+        position = position,
+        isScrubbing = isScrubbing,
+        exact = exact,
+        resumeAfter = false,
+        sequence = sequence,
+        cachedDuration = duration,
+        isFinal = !isScrubbing || exact,
+      ),
+    )
   }
 
   fun seekToAndResume(position: Int, exact: Boolean = false) {
     registerSeekTarget(position.toFloat())
     val sequence = seekSequence.incrementAndGet()
-    val cachedDuration = duration
-    viewModelScope.launch(Dispatchers.IO) {
-      val applied = dispatchAbsoluteSeek(
+    seekRequests.trySend(
+      SeekRequest(
         position = position,
         isScrubbing = false,
+        exact = exact,
+        resumeAfter = true,
         sequence = sequence,
-        cachedDuration = cachedDuration,
-        forceExact = exact,
-      )
-      // A newer drag/tap may have superseded this seek. Do not grab audio focus or
-      // unpause for a request that was dropped; the newer interaction owns playback.
-      if (!applied) return@launch
-      withContext(Dispatchers.Main) { host.requestAudioFocus() }
-      MPVLib.setPropertyBoolean("pause", false)
-    }
+        cachedDuration = duration,
+        isFinal = true,
+      ),
+    )
   }
+
+  private data class SeekRequest(
+    val position: Int,
+    val isScrubbing: Boolean,
+    val exact: Boolean,
+    val resumeAfter: Boolean,
+    val sequence: Int,
+    val cachedDuration: Int?,
+    val isFinal: Boolean,
+  )
 
   /**
    * Shared absolute-seek dispatch. Must run on an IO thread (blocking
    * property reads). Returns false when the request was dropped or
    * superseded so callers can skip follow-ups like resume.
    */
-  private fun dispatchAbsoluteSeek(
+  private suspend fun dispatchAbsoluteSeek(
     position: Int,
     isScrubbing: Boolean,
     sequence: Int,
@@ -1536,8 +1591,11 @@ class PlayerViewModel(
     }
 
     if (sequence != seekSequence.get()) return false
-    MPVLib.command("seek", clampedPosition.toString(), seekMode)
-    return true
+    return seekMutex.withLock {
+      if (sequence != seekSequence.get()) return@withLock false
+      MPVLib.command("seek", clampedPosition.toString(), seekMode)
+      true
+    }
   }
 
   private fun coalesceSeek(offset: Int) {
@@ -1560,14 +1618,14 @@ class PlayerViewModel(
           if (totalDuration > 0 && currentPos + toApply >= totalDuration) {
               registerSeekTarget(totalDuration.toFloat())
               // If seeking past the end, force seek to 100% absolute to ensure EOF is triggered
-              MPVLib.command("seek", "100", "absolute-percent+exact")
+              seekMutex.withLock { MPVLib.command("seek", "100", "absolute-percent+exact") }
           } else {
               val targetPos = (currentPos + toApply).coerceIn(0, totalDuration)
               registerSeekTarget(targetPos.toFloat())
               // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
               val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || totalDuration < 120
               val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
-              MPVLib.command("seek", toApply.toString(), seekMode)
+              seekMutex.withLock { MPVLib.command("seek", toApply.toString(), seekMode) }
           }
         }
       }
@@ -1650,14 +1708,14 @@ class PlayerViewModel(
   }
 
   fun changeVolumeBy(change: Int) {
-    val mpvVolume = MPVLib.getPropertyInt("volume")
+    val cachedMpvVolume = mpvVolume
     val absoluteMaxVolume = volumeBoostCap ?: (audioPreferences.volumeBoostCap.get() + 100)
 
     if (absoluteMaxVolume > 100 && currentVolume.value == maxVolume) {
-      if (mpvVolume == 100 && change < 0) {
+      if (cachedMpvVolume == 100 && change < 0) {
         changeVolumeTo(currentVolume.value + change)
       }
-      val finalMPVVolume = (mpvVolume?.plus(change))?.coerceAtLeast(100) ?: 100
+      val finalMPVVolume = (cachedMpvVolume?.plus(change))?.coerceAtLeast(100) ?: 100
       if (finalMPVVolume in 100..absoluteMaxVolume) {
         return changeMPVVolumeTo(finalMPVVolume)
       }
@@ -2601,6 +2659,7 @@ class PlayerViewModel(
   override fun onCleared() {
     cachePollJob?.cancel()
     cachePollJob = null
+    seekRequests.close()
     mpvPollExecutor.shutdownNow()
     super.onCleared()
   }

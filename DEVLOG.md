@@ -20,6 +20,15 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-11-30 16:20] Change #20: Stop seek flooding and main-thread mpv reads from freezing playback
+- **Purpose**: MIDV-999 reproducibly ANR'd while interacting with the seekbar. The device ANR trace shows the main thread blocked in `GestureHandler.kt:620` at `MPVLib.getPropertyInt("volume")`, while ten `DefaultDispatcher-worker-*` threads were all blocked in `MPVLib.command("seek")` from `seekToAndResume`. Seek commands were piling up and holding mpv's core lock, and the gesture handler then blocked the main thread on the same lock.
+- **Approach**: Serialize seeks through one conflated worker so at most one `MPVLib.command("seek")` is in flight and only the latest target survives; replace blocking volume reads in the gesture path with the existing mpv `volume` property flow; replace `currentVideoAspect()`'s direct property reads with cached `video-params/aspect` and `video-params/rotate` states. Keep the playback start timing untouched so the #14 black-screen regression cannot return.
+- **Proposal**: A conflation channel plus a single IO consumer is smaller and safer than another executor; cache only the properties the pointer handler needs at gesture start.
+- **Decision**: Pending implementation.
+- **Files**: Pending.
+- **Risks**: Pending.
+- **Verification**: Pending.
+
 ## [2026-11-24 14:20] Change #19: Merge the JAV metadata branch and verify playback on the phone
 - **Purpose**: PR #7 (anonymous JavDB pages, cooldown persistence, digit-label parsing, subtitle matching) was still based before the playback recovery, so it could not merge into `main` without a decision about the conflicting `DEVLOG.md` history.
 - **Approach**: Merge `main` into the JAV branch and keep both histories instead of picking a side. The two sides had reused change numbers #12-#14, so the four JAV entries were renumbered to #15-#18 in their original writing order. The merge touched no playback file: `PlayerActivity`, `PlayerUtils`, `MediaUtils`, and `SubtitleOps` stay exactly as restored in #14.
