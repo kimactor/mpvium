@@ -11,6 +11,7 @@ import app.aryan447.mpvium.domain.jav.JavDbPublicSource
 import app.aryan447.mpvium.domain.jav.JavHttpClientFactory
 import app.aryan447.mpvium.domain.jav.JavLibraryRepository
 import app.aryan447.mpvium.domain.jav.JavMetadataRepository
+import app.aryan447.mpvium.domain.jav.JavPerformerRepository
 import app.aryan447.mpvium.domain.jav.JavSubtitleRepository
 import app.aryan447.mpvium.domain.jav.SubtitleCatSource
 import app.aryan447.mpvium.domain.streaming.LibraryIndexRepository
@@ -48,8 +49,9 @@ val domainModule = module {
     single { JavDbPublicSource(get(), get(), get()) }
     single { JavDbPageSource(get(), get()) }
     single { DmmSource(get(), get(), get()) }
-    single { JavMetadataRepository(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    single { JavMetadataRepository(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     single { JavLibraryRepository(get(), get(), get(), get(), get(), get()) }
+    single { JavPerformerRepository(get(), get(), get(), get()) }
     single { JavSubtitleRepository(androidContext()) }
     single { SubtitleCatSource(get()) }
     single { StreamingArtworkStore(androidContext(), get()) }

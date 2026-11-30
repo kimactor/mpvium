@@ -24,6 +24,7 @@ class JavMetadataRepository(
   private val javDbPageSource: JavDbPageSource,
   private val dmmSource: DmmSource,
   private val artworkStore: StreamingArtworkStore,
+  private val performerRepository: JavPerformerRepository,
   private val preferences: JavPreferences,
   private val httpClientFactory: JavHttpClientFactory,
   private val json: Json,
@@ -64,6 +65,10 @@ class JavMetadataRepository(
         now = now,
       )
       javDao.upsertItem(item)
+      val performers = metadata.performers.ifEmpty {
+        metadata.actresses.map { JavPerformerRef(name = it, source = metadata.source) }
+      }
+      performerRepository.upsertRefs(performers)
       JavScrapeResult(item)
     } catch (error: JavSourceException) {
       val item = (existing ?: JavItemEntity(code = code)).copy(
@@ -214,11 +219,34 @@ class JavMetadataRepository(
     director = primary.director ?: fallback.director,
     genres = primary.genres.ifEmpty { fallback.genres },
     actresses = primary.actresses.ifEmpty { fallback.actresses },
+    performers = mergePerformers(primary.performers, fallback.performers),
     coverUrl = primary.coverUrl ?: fallback.coverUrl,
     source = listOf(primary.source, fallback.source).distinct().joinToString("+"),
     sourceUrl = primary.sourceUrl ?: fallback.sourceUrl,
     sourceId = primary.sourceId ?: fallback.sourceId,
   )
+
+  private fun mergePerformers(
+    primary: List<JavPerformerRef>,
+    fallback: List<JavPerformerRef>,
+  ): List<JavPerformerRef> {
+    val merged = linkedMapOf<String, JavPerformerRef>()
+    (primary + fallback).forEach { ref ->
+      if (ref.name.isBlank()) return@forEach
+      val key = ref.name.trim().lowercase()
+      val existing = merged[key]
+      merged[key] = if (existing == null) {
+        ref
+      } else {
+        existing.copy(
+          sourceId = existing.sourceId ?: ref.sourceId,
+          profileUrl = existing.profileUrl ?: ref.profileUrl,
+          avatarUrl = existing.avatarUrl ?: ref.avatarUrl,
+        )
+      }
+    }
+    return merged.values.toList()
+  }
 
   private fun JavItemEntity.isFresh(now: Long): Boolean {
     val fetched = fetchedAt ?: return false

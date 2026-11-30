@@ -20,6 +20,15 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-11-30 19:00] Change #23: Scrape and cache performer avatars
+- **Purpose**: The performer roster and page only had monograms because the scraper kept actress names and discarded the JavBus star id and portrait.
+- **Approach**: Verified the live JavBus release page first: `MIDV-999` contains `<div id="star_zk9" class="star-box">` with `/star/zk9`, `/pics/actress/zk9_a.jpg` and the actress name. That is enough for an avatar without a second request. Extend `JavMetadata` with `JavPerformerRef`, parse the star boxes, store profiles in a new `jav_performers` table (Room 13), and download portraits through `StreamingArtworkStore` on first roster view. JavDB/DMM refs keep their ids/profile URLs but may not supply an avatar; the monogram remains the fallback.
+- **Proposal**: Keep the existing `actressesJson` unchanged for compatibility and add performer rows alongside it. Only JavBus is used for portrait bytes because its markup is verified and the URL is returned with the release.
+- **Decision**: Pending implementation.
+- **Files**: Pending.
+- **Risks**: Pending.
+- **Verification**: Pending.
+
 ## [2026-11-30 18:20] Change #22: Add performer roster, performer pages, and per-performer watch totals
 - **Purpose**: Users could search by actress name but could not browse performers, open one performer's filmography, or see how many of her films they watched and for how long.
 - **Approach**: Derive performers from the existing `JavItemEntity.actressesJson` names and the watch summaries already attached to `JavLibraryItem`; no new table or migration. Group names case-insensitively, aggregate films, watched films, plays and total wall-clock time, and reuse the existing `JavListRow` for the filmography. Aliases remain a later concern.
