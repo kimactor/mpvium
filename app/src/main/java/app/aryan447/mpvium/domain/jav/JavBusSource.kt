@@ -249,6 +249,7 @@ internal object JavBusParser {
       .filter { it.isNotBlank() }
       .distinct()
       .map { JavPerformerRef(name = it, source = "JavBus") }
+      .toList()
   }
 
   private fun resolveUrl(value: String): String? = runCatching {
