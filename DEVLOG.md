@@ -27,7 +27,7 @@
 - **Decision**: Added `JavPerformersScreen` (roster), `JavPerformerScreen(name)` (stats + filmography), a People action in the JAV library top bar, and clickable actress chips in the detail tag card. Roster rows use a monogram until performer avatars are scraped.
 - **Files**: `ui/jav/JavPerformerModels.kt`, `ui/jav/JavPerformersScreen.kt`, `ui/jav/JavLibraryScreen.kt`, `ui/jav/JavDetailScreen.kt`, `res/values/strings.xml`, `res/values-zh-rCN/strings.xml`, `UNRELEASED.md`, `DEVLOG.md`.
 - **Risks**: Names from different sources can split one performer until alias merging lands. The roster loads the whole JAV library once; acceptable for the current library sizes. Avatars are not scraped yet, so the monogram is intentional.
-- **Verification**: Pending CI and device check.
+- **Verification**: PR #11 CI Build 46397716499 and Unit Tests 46397716502 passed. Installed on the P40 Pro, opened the People action from the JAV top bar, and the roster listed performers with film counts and watch totals. Tapping the actress chip on MIDV-999 opened her performer page, which showed "2 films · 1 watched · 1 play · 01:18", matching the per-video detail. The tested APK is copied to `dist-apk/app-standard-release.apk`.
 
 ## [2026-11-30 17:40] Change #21: Record watch sessions and show per-video play counts
 - **Purpose**: The player only stored a resume position and a boolean watched flag, so the app could not show how many times a video was watched or how much real time was spent. Performer statistics need this history as their base.
