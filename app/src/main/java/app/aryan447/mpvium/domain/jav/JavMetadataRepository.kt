@@ -24,6 +24,7 @@ class JavMetadataRepository(
   private val javDbPageSource: JavDbPageSource,
   private val dmmSource: DmmSource,
   private val artworkStore: StreamingArtworkStore,
+  private val performerRepository: JavPerformerRepository,
   private val preferences: JavPreferences,
   private val httpClientFactory: JavHttpClientFactory,
   private val json: Json,
@@ -64,6 +65,14 @@ class JavMetadataRepository(
         now = now,
       )
       javDao.upsertItem(item)
+      val performers = metadata.performers.ifEmpty {
+        metadata.actresses.map { JavPerformerRef(name = it, source = metadata.source) }
+      }
+      android.util.Log.d(
+        "JavMetadataRepo",
+        "scraped $code performers=${performers.size} avatars=${performers.count { !it.avatarUrl.isNullOrBlank() }}",
+      )
+      performerRepository.upsertRefs(performers)
       JavScrapeResult(item)
     } catch (error: JavSourceException) {
       val item = (existing ?: JavItemEntity(code = code)).copy(
@@ -113,6 +122,7 @@ class JavMetadataRepository(
       kind == JavCodeKind.DATED
 
     var best: JavMetadata? = null
+    var dmmTried = false
     val errors = mutableListOf<JavSourceException>()
 
     suspend fun trySource(recordError: Boolean = true, block: suspend () -> JavMetadata) {
@@ -150,26 +160,39 @@ class JavMetadataRepository(
       }
     }
 
+    suspend fun finishIfComplete(): JavMetadata? {
+      val current = best?.takeIf { it.isComplete() } ?: return null
+      if (kind == JavCodeKind.STANDARD &&
+        !dmmTried &&
+        current.performers.none { !it.avatarUrl.isNullOrBlank() }
+      ) {
+        dmmTried = true
+        trySource(recordError = false) { dmmSource.fetch(code) }
+      }
+      return best ?: current
+    }
+
     // FC2, amateur and dated codes are not in the DMM catalogue; JavDB is their only source.
     // Try it first when enabled, then keep the JavBus fallback for codes it does not carry.
     if (javDbEnabled && preferJavDb) {
       tryJavDb(recordError = true)
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     trySource { javBusSource.fetch(code) }
-    best?.takeIf { it.isComplete() }?.let { return it }
+    finishIfComplete()?.let { return it }
 
     if (kind == JavCodeKind.STANDARD) {
+      dmmTried = true
       trySource { dmmSource.fetch(code) }
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     if (javDbEnabled && !preferJavDb) {
       // JavDB is optional enrichment for standard codes. The page fallback keeps it useful
       // without an account and never hides a real JavBus/DMM answer.
       tryJavDb(recordError = false)
-      best?.takeIf { it.isComplete() }?.let { return it }
+      finishIfComplete()?.let { return it }
     }
 
     best?.let { return it }
@@ -214,11 +237,34 @@ class JavMetadataRepository(
     director = primary.director ?: fallback.director,
     genres = primary.genres.ifEmpty { fallback.genres },
     actresses = primary.actresses.ifEmpty { fallback.actresses },
+    performers = mergePerformers(primary.performers, fallback.performers),
     coverUrl = primary.coverUrl ?: fallback.coverUrl,
     source = listOf(primary.source, fallback.source).distinct().joinToString("+"),
     sourceUrl = primary.sourceUrl ?: fallback.sourceUrl,
     sourceId = primary.sourceId ?: fallback.sourceId,
   )
+
+  private fun mergePerformers(
+    primary: List<JavPerformerRef>,
+    fallback: List<JavPerformerRef>,
+  ): List<JavPerformerRef> {
+    val merged = linkedMapOf<String, JavPerformerRef>()
+    (primary + fallback).forEach { ref ->
+      if (ref.name.isBlank()) return@forEach
+      val key = ref.name.trim().lowercase()
+      val existing = merged[key]
+      merged[key] = if (existing == null) {
+        ref
+      } else {
+        existing.copy(
+          sourceId = existing.sourceId ?: ref.sourceId,
+          profileUrl = existing.profileUrl ?: ref.profileUrl,
+          avatarUrl = existing.avatarUrl ?: ref.avatarUrl,
+        )
+      }
+    }
+    return merged.values.toList()
+  }
 
   private fun JavItemEntity.isFresh(now: Long): Boolean {
     val fetched = fetchedAt ?: return false

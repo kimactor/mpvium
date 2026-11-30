@@ -48,7 +48,7 @@ class DmmSource(
     private const val DETAIL_QUERY =
       "query PeachContent(\$id: ID!) { ppvContent(id: \$id) { id title description makerContentId" +
         " makerReleasedAt duration maker { id name } label { id name } series { id name }" +
-        " actresses { id name } directors { id name } genres { id name }" +
+        " actresses { id name imageUrl } directors { id name } genres { id name }" +
         " packageImage { largeUrl mediumUrl } } }"
 
     private const val SEARCH_QUERY =
@@ -196,7 +196,8 @@ class DmmSource(
         ?.string("name")
         ?.ifBlank { null },
       genres = item.names("genres"),
-      actresses = item.names("actresses"),
+      actresses = item.performerRefs("actresses").map { it.name },
+      performers = item.performerRefs("actresses"),
       coverUrl = item.coverUrl(),
       source = "DMM",
       sourceUrl = CONTENT_URL + cid,
@@ -225,6 +226,22 @@ class DmmSource(
     (this[name] as? JsonArray).orEmpty()
       .mapNotNull { (it as? JsonObject)?.string("name")?.takeIf { value -> value.isNotBlank() } }
       .distinct()
+
+  private fun JsonObject.performerRefs(name: String): List<JavPerformerRef> =
+    (this[name] as? JsonArray).orEmpty()
+      .mapNotNull { element ->
+        val actor = element as? JsonObject ?: return@mapNotNull null
+        val actressName = actor.string("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val id = actor.string("id").takeIf { it.isNotBlank() }
+        JavPerformerRef(
+          name = actressName,
+          source = "DMM",
+          sourceId = id,
+          profileUrl = id?.let { "https://video.dmm.co.jp/actress/-/detail/=/id=$it/" },
+          avatarUrl = actor.string("imageUrl").takeIf { it.isNotBlank() },
+        )
+      }
+      .distinctBy { it.name.lowercase() }
 
   private fun JsonObject.coverUrl(): String? {
     val image = this["packageImage"] as? JsonObject ?: return null

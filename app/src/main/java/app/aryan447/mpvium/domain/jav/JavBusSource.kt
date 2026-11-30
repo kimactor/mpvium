@@ -154,6 +154,22 @@ internal object JavBusParser {
     """<div[^>]*\bstar-name\b[^>]*>.*?<a[^>]*>(.*?)</a>""",
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
   )
+  private val starBox = Regex(
+    """<div[^>]*\bid="star_[^"]*"[^>]*>(.*?)</div>\s*</div>""",
+    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+  )
+  private val starHref = Regex(
+    """<a[^>]*\bhref="([^"]*?/star/([^"/?#]+))"""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val starName = Regex(
+    """<div[^>]*\bstar-name\b[^>]*>\s*<a[^>]*>(.*?)</a>""",
+    setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
+  )
+  private val starImage = Regex(
+    """<img[^>]*\bsrc="([^"]+)"""",
+    RegexOption.IGNORE_CASE,
+  )
 
   fun parse(code: String, html: String, sourceUrl: String, cookieMissing: Boolean): JavMetadata {
     val fields = field.findAll(html).associate { match ->
@@ -188,6 +204,8 @@ internal object JavBusParser {
       ?.let { tag -> href.find(tag)?.groupValues?.get(1) }
       ?.let(::resolveUrl)
 
+    val performers = parsePerformers(html)
+
     return JavMetadata(
       code = shown,
       title = displayTitle,
@@ -197,15 +215,41 @@ internal object JavBusParser {
       label = fields["發行商"]?.takeIf { it.isNotBlank() },
       series = fields["系列"]?.takeIf { it.isNotBlank() },
       director = fields["導演"]?.takeIf { it.isNotBlank() },
-      actresses = actress.findAll(html)
-        .map { clean(it.groupValues[1]) }
-        .filter { it.isNotBlank() }
-        .distinct()
-        .toList(),
+      actresses = performers.map { it.name },
+      performers = performers,
       coverUrl = cover,
       source = "JavBus",
       sourceUrl = sourceUrl,
     )
+  }
+
+  private fun parsePerformers(html: String): List<JavPerformerRef> {
+    val boxes = starBox.findAll(html).map { it.groupValues[1] }.toList()
+    if (boxes.isNotEmpty()) {
+      return boxes.mapNotNull { block ->
+        val href = starHref.find(block)
+        val name = starName.find(block)?.groupValues?.get(1)?.let(::clean)
+          ?.takeIf { it.isNotBlank() }
+          ?: return@mapNotNull null
+        val image = starImage.find(block)?.groupValues?.get(1)
+          ?.takeIf { it.isNotBlank() }
+          ?.let(::resolveUrl)
+        JavPerformerRef(
+          name = name,
+          source = "JavBus",
+          sourceId = href?.groupValues?.get(2),
+          profileUrl = href?.groupValues?.get(1)?.let(::resolveUrl),
+          avatarUrl = image,
+        )
+      }.distinctBy { it.name.lowercase() }
+    }
+
+    return actress.findAll(html)
+      .map { clean(it.groupValues[1]) }
+      .filter { it.isNotBlank() }
+      .distinct()
+      .map { JavPerformerRef(name = it, source = "JavBus") }
+      .toList()
   }
 
   private fun resolveUrl(value: String): String? = runCatching {

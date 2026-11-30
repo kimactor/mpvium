@@ -6,6 +6,7 @@ import androidx.room.TypeConverters
 import app.aryan447.mpvium.database.converters.NetworkProtocolConverter
 import app.aryan447.mpvium.database.dao.CustomSeriesDao
 import app.aryan447.mpvium.database.dao.JavDao
+import app.aryan447.mpvium.database.dao.JavPerformerDao
 import app.aryan447.mpvium.database.dao.LibraryIndexDao
 import app.aryan447.mpvium.database.dao.NetworkConnectionDao
 import app.aryan447.mpvium.database.dao.PlaybackStateDao
@@ -17,6 +18,7 @@ import app.aryan447.mpvium.database.entities.CustomSeriesEntity
 import app.aryan447.mpvium.database.entities.CustomSeriesItemEntity
 import app.aryan447.mpvium.database.entities.JavFileEntity
 import app.aryan447.mpvium.database.entities.JavItemEntity
+import app.aryan447.mpvium.database.entities.JavPerformerEntity
 import app.aryan447.mpvium.database.entities.LibraryIndexEntity
 import app.aryan447.mpvium.database.entities.PlaybackStateEntity
 import app.aryan447.mpvium.database.entities.PlaylistEntity
@@ -39,9 +41,10 @@ import app.aryan447.mpvium.domain.network.NetworkConnection
     CustomSeriesItemEntity::class,
     JavItemEntity::class,
     JavFileEntity::class,
+    JavPerformerEntity::class,
     WatchSessionEntity::class,
   ],
-  version = 12,
+  version = 13,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class)
@@ -61,6 +64,8 @@ abstract class MpviumDatabase : RoomDatabase() {
   abstract fun customSeriesDao(): CustomSeriesDao
 
   abstract fun javDao(): JavDao
+
+  abstract fun javPerformerDao(): JavPerformerDao
 
   abstract fun watchSessionDao(): WatchSessionDao
 }

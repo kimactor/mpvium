@@ -24,6 +24,7 @@
 - JAV detail screens show the scraped overview, file facts, and actress, studio, series, and genre chips.
 - JAV detail screens show how many times a video was played and the total real watch time.
 - JAV performer roster and performer pages group films by actress and show each performer's film count, watched films, plays, and total watch time.
+- Performer avatars are scraped from JavBus and cached locally, with a monogram fallback when a source has no portrait.
 
 ### Changed
 

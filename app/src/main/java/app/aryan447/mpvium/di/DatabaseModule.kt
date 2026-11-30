@@ -638,6 +638,27 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
   }
 }
 
+val MIGRATION_12_13 = object : Migration(12, 13) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `jav_performers` (
+        `key` TEXT NOT NULL,
+        `name` TEXT NOT NULL,
+        `avatarPath` TEXT,
+        `avatarUrl` TEXT,
+        `profileUrl` TEXT,
+        `source` TEXT,
+        `sourceId` TEXT,
+        `updatedAt` INTEGER NOT NULL,
+        PRIMARY KEY(`key`)
+      )
+      """.trimIndent(),
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_jav_performers_name` ON `jav_performers` (`name`)")
+  }
+}
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -652,12 +673,14 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpviumDatabase::class.java, "mpvium.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
         .fallbackToDestructiveMigration(true) // Fallback if migration fails (last resort)
         .build()
     }
 
     single { get<MpviumDatabase>().javDao() }
+
+    single { get<MpviumDatabase>().javPerformerDao() }
 
     single { get<MpviumDatabase>().watchSessionDao() }
 

@@ -213,6 +213,7 @@ internal data class JavDbPageDetail(
   val director: String?,
   val genres: List<String>,
   val actresses: List<String>,
+  val performers: List<JavPerformerRef>,
   val coverUrl: String?,
 )
 
@@ -270,6 +271,7 @@ internal object JavDbPageParser {
     setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
   )
   private val ACTOR_HREF = Regex("""\bhref="/actors/[A-Za-z0-9]+"""", RegexOption.IGNORE_CASE)
+  private val ACTOR_ID = Regex("""\bhref="/actors/([A-Za-z0-9]+)"""", RegexOption.IGNORE_CASE)
   private val ACTOR_FEMALE = Regex("""\bactor-female\b""", RegexOption.IGNORE_CASE)
   private val GENRE_ANCHOR = Regex(
     """<a\b[^>]*>(.*?)</a>""",
@@ -329,15 +331,24 @@ internal object JavDbPageParser {
       .orEmpty()
 
     val actorsHtml = panel(panels, FIELD_ACTORS, FIELD_ACTORS_SIMPLIFIED)
-    val actresses = ACTOR_ANCHOR.findAll(actorsHtml)
+    val performers = ACTOR_ANCHOR.findAll(actorsHtml)
       .filter { anchor ->
         ACTOR_HREF.containsMatchIn(anchor.groupValues[1]) &&
           ACTOR_FEMALE.containsMatchIn(anchor.groupValues[1])
       }
-      .map { clean(it.groupValues[2]) }
-      .filter { it.isNotBlank() }
-      .distinct()
+      .mapNotNull { anchor ->
+        val name = clean(anchor.groupValues[2]).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val id = ACTOR_ID.find(anchor.groupValues[1])?.groupValues?.get(1)
+        JavPerformerRef(
+          name = name,
+          source = "JavDB",
+          sourceId = id,
+          profileUrl = id?.let { "$JAVDB_BASE_URL/actors/$it" },
+        )
+      }
+      .distinctBy { it.name.lowercase() }
       .toList()
+    val actresses = performers.map { it.name }
 
     val genresHtml = panel(panels, FIELD_GENRES, FIELD_GENRES_SIMPLIFIED)
     val genres = GENRE_ANCHOR.findAll(genresHtml)
@@ -367,6 +378,7 @@ internal object JavDbPageParser {
       director = optional(panel(panels, FIELD_DIRECTOR, FIELD_DIRECTOR_SIMPLIFIED)),
       genres = genres,
       actresses = actresses,
+      performers = performers,
       coverUrl = coverUrl(html),
     )
   }
@@ -388,6 +400,7 @@ internal object JavDbPageParser {
       director = detail.director,
       genres = detail.genres,
       actresses = detail.actresses,
+      performers = detail.performers,
       coverUrl = detail.coverUrl,
       source = "JavDB",
       sourceUrl = "$JAVDB_BASE_URL/v/$movieId",

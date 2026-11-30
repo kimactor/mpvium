@@ -47,6 +47,32 @@ class JavBusSourceTest {
   }
 
   @Test
+  fun parsesPerformerIdsAndAvatars() {
+    val metadata = JavBusParser.parse(
+      code = "ABP-123",
+      html = """
+        <html>
+          <h3>ABP-123 Sample Title</h3>
+          <a class="bigImage" href="/pics/cover/abc_b.jpg"><img src="/pics/cover/abc.jpg"></a>
+          <p><span class="header">識別碼:</span> ABP-123</p>
+          <div id="star_zk9" class="star-box star-box-common idol-box">
+            <a href="https://www.javbus.com/star/zk9"><img src="/pics/actress/zk9_a.jpg" title="Actress One"></a>
+            <div class="star-name"><a href="https://www.javbus.com/star/zk9" title="Actress One">Actress One</a></div>
+          </div>
+        </html>
+      """.trimIndent(),
+      sourceUrl = "https://www.javbus.com/ABP-123",
+      cookieMissing = false,
+    )
+
+    assertEquals(listOf("Actress One"), metadata.actresses)
+    assertEquals(1, metadata.performers.size)
+    assertEquals("zk9", metadata.performers.first().sourceId)
+    assertEquals("https://www.javbus.com/star/zk9", metadata.performers.first().profileUrl)
+    assertEquals("https://www.javbus.com/pics/actress/zk9_a.jpg", metadata.performers.first().avatarUrl)
+  }
+
+  @Test
   fun rejectsAgeGatePage() {
     val error = assertThrows(JavSourceException::class.java) {
       JavBusParser.parse(

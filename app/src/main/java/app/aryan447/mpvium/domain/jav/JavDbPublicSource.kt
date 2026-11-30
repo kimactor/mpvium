@@ -253,7 +253,8 @@ class JavDbPublicSource(
       series = movie.string("series_name").takeIf { it.isNotBlank() },
       director = movie.string("director_name").takeIf { it.isNotBlank() },
       genres = tags(movie),
-      actresses = actresses(movie),
+      actresses = performerRefs(movie).map { it.name },
+      performers = performerRefs(movie),
       coverUrl = publicImageUrl(movie.string("cover_url"))
         ?: publicImageUrl(movie.string("thumb_url")),
       source = "JavDB",
@@ -262,7 +263,7 @@ class JavDbPublicSource(
     )
   }
 
-  private fun actresses(movie: JsonObject): List<String> {
+  private fun performerRefs(movie: JsonObject): List<JavPerformerRef> {
     val actors = movie["actors"] as? JsonArray ?: return emptyList()
     return actors.mapNotNull { element ->
       val actor = element as? JsonObject ?: return@mapNotNull null
@@ -273,8 +274,15 @@ class JavDbPublicSource(
         else -> false
       }
       if (!female) return@mapNotNull null
-      actor.string("name").takeIf { it.isNotBlank() }
-    }.distinct()
+      val name = actor.string("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+      val id = actor.string("id").takeIf { it.isNotBlank() }
+      JavPerformerRef(
+        name = name,
+        source = "JavDB",
+        sourceId = id,
+        profileUrl = id?.let { "https://javdb.com/actors/$it" },
+      )
+    }.distinctBy { it.name.lowercase() }
   }
 
   private fun tags(movie: JsonObject): List<String> {
