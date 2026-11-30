@@ -270,12 +270,15 @@ private fun isSubtitleScaleTouch(
 }
 
 /** True when mpv is currently showing a primary or secondary subtitle track. */
-private fun hasVisibleSubtitleTrack(): Boolean {
-  val primarySid = MPVLib.getPropertyInt("sid") ?: 0
-  val secondarySid = MPVLib.getPropertyInt("secondary-sid") ?: 0
-  val primaryVisible = MPVLib.getPropertyBoolean("sub-visibility") ?: true
-  val secondaryVisible = MPVLib.getPropertyBoolean("secondary-sub-visibility") ?: true
-  return (primarySid > 0 && primaryVisible) || (secondarySid > 0 && secondaryVisible)
+private fun hasVisibleSubtitleTrack(
+  primarySid: Int?,
+  secondarySid: Int?,
+  primaryVisible: Boolean?,
+  secondaryVisible: Boolean?,
+): Boolean {
+  val primary = (primarySid ?: 0) > 0 && (primaryVisible ?: true)
+  val secondary = (secondarySid ?: 0) > 0 && (secondaryVisible ?: true)
+  return primary || secondary
 }
 
 @Suppress("CyclomaticComplexMethod", "MultipleEmitters")
@@ -512,8 +515,8 @@ fun GestureHandler(
                     MPVLib.setPropertyInt("sub-pos", actualSubPos)
                     MPVLib.setPropertyInt("secondary-sub-pos", (actualSubPos - 10).coerceIn(0, 110))
                     if (subtitlesPreferences.subtitleScope.get() == SubtitleScope.PER_TITLE) {
-                      val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-                      val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+                      val mediaTitle = viewModel.currentMediaTitle
+                      val filePath = viewModel.currentFilePath ?: viewModel.currentMediaTitle
                       val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
                       val currentScale = viewModel.subtitleScale ?: subtitlesPreferences.subScale.get()
                       coroutineScope.launch(Dispatchers.IO) {
@@ -615,6 +618,10 @@ fun GestureHandler(
           // the detector does not restart on every volume change, so reusing
           // them made consecutive/quick swipes jump back to an old base
           // (issue #86: many swipes needed, fast swipes felt stuck).
+          // Do not call MPVLib.getProperty* here. This block runs on the main
+          // thread inside awaitEachGesture; when mpv holds its core lock during
+          // a seek, a blocking read ANRs the app (MIDV-999, 2026-11-30).
+          // Use the cached viewModel flows/state instead.
           var startingY = 0f
           var mpvVolumeStartingY = 0f
           var originalVolume = viewModel.currentVolume.value
@@ -1063,8 +1070,8 @@ fun GestureHandler(
               longPressJob.cancel()
               if (subtitleDragActive) {
                 if (subtitlesPreferences.subtitleScope.get() == SubtitleScope.PER_TITLE) {
-                  val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-                  val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+                  val mediaTitle = viewModel.currentMediaTitle
+                  val filePath = viewModel.currentFilePath ?: viewModel.currentMediaTitle
                   val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
                   val currentScale = viewModel.subtitleScale ?: subtitlesPreferences.subScale.get()
                   coroutineScope.launch(Dispatchers.IO) {
@@ -1109,8 +1116,8 @@ fun GestureHandler(
           // Subtitle drag ended: the new position sticks, the pill auto-clears
           if (subtitleDragActive) {
             if (subtitlesPreferences.subtitleScope.get() == SubtitleScope.PER_TITLE) {
-              val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-              val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+              val mediaTitle = viewModel.currentMediaTitle
+              val filePath = viewModel.currentFilePath ?: viewModel.currentMediaTitle
               val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
               val currentScale = viewModel.subtitleScale ?: subtitlesPreferences.subScale.get()
               coroutineScope.launch(Dispatchers.IO) {
@@ -1292,7 +1299,12 @@ fun GestureHandler(
                 // this gesture targets subtitles or the video.
                 val currentSubPos = viewModel.subtitlePosition ?: subtitlesPreferences.subPos.get()
                 val subtitleTouch = pinchToResizeSubtitles &&
-                  hasVisibleSubtitleTrack() &&
+                  hasVisibleSubtitleTrack(
+                    viewModel.primarySubtitleSid,
+                    viewModel.secondarySubtitleSid,
+                    viewModel.primarySubtitleVisible,
+                    viewModel.secondarySubtitleVisible,
+                  ) &&
                   isSubtitleScaleTouch(
                     midY,
                     size.width.toFloat(),
@@ -1388,8 +1400,8 @@ fun GestureHandler(
             if (subtitleScaleStarted) {
               // Persist once when the pinch ends, not on every frame.
               if (subtitlesPreferences.subtitleScope.get() == SubtitleScope.PER_TITLE) {
-                val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-                val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+                val mediaTitle = viewModel.currentMediaTitle
+                val filePath = viewModel.currentFilePath ?: viewModel.currentMediaTitle
                 val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
                 val currentPos = viewModel.subtitlePosition ?: subtitlesPreferences.subPos.get()
                 coroutineScope.launch(Dispatchers.IO) {
@@ -1428,8 +1440,8 @@ fun GestureHandler(
                   tracker.clear()
                   MPVLib.setPropertyFloat("sub-scale", 1f)
                   if (subtitlesPreferences.subtitleScope.get() == SubtitleScope.PER_TITLE) {
-                    val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-                    val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+                    val mediaTitle = viewModel.currentMediaTitle
+                    val filePath = viewModel.currentFilePath ?: viewModel.currentMediaTitle
                     val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
                     val currentPos = viewModel.subtitlePosition ?: subtitlesPreferences.subPos.get()
                     coroutineScope.launch(Dispatchers.IO) {
@@ -1589,9 +1601,7 @@ fun GestureHandler(
                     gestureType = "horizontal_seek"
                     hasStartedSeeking = true
                     initialVideoPosition =
-                      (MPVLib.getPropertyDouble("time-pos")
-                        ?: position?.toDouble()
-                        ?: 0.0).toFloat()
+                      (position?.toDouble() ?: 0.0).toFloat()
 
                     // Pause before seeking to prevent decoder stalls.
                     // Transient: keeps audio focus for an instant resume.
@@ -1621,8 +1631,7 @@ fun GestureHandler(
                     // Prefer the live mpv duration if the Compose state has not
                     // received it yet. A missing duration must NOT clamp every
                     // forward seek to zero.
-                    val maxDuration = (duration?.toFloat()?.takeIf { it > 0f }
-                      ?: MPVLib.getPropertyDouble("duration")?.toFloat()?.takeIf { it > 0f })
+                    val maxDuration = (duration?.toFloat()?.takeIf { it > 0f })
                       ?: 0f
 
                     // Stop just short of EOF when duration is known. If duration

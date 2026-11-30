@@ -263,6 +263,10 @@ class PlayerViewModel(
   val videoRotation by MPVLib.propInt["video-params/rotate"].collectAsState(viewModelScope)
   val subtitlePosition by MPVLib.propInt["sub-pos"].collectAsState(viewModelScope)
   val subtitleScale by MPVLib.propFloat["sub-scale"].collectAsState(viewModelScope)
+  val primarySubtitleSid by MPVLib.propInt["sid"].collectAsState(viewModelScope)
+  val secondarySubtitleSid by MPVLib.propInt["secondary-sid"].collectAsState(viewModelScope)
+  val primarySubtitleVisible by MPVLib.propBoolean["sub-visibility"].collectAsState(viewModelScope)
+  val secondarySubtitleVisible by MPVLib.propBoolean["secondary-sub-visibility"].collectAsState(viewModelScope)
 
   init {
     // Poll precise position only when playing. This loop reads a blocking mpv property;
