@@ -48,7 +48,7 @@ class DmmSource(
     private const val DETAIL_QUERY =
       "query PeachContent(\$id: ID!) { ppvContent(id: \$id) { id title description makerContentId" +
         " makerReleasedAt duration maker { id name } label { id name } series { id name }" +
-        " actresses { id name } directors { id name } genres { id name }" +
+        " actresses { id name imageUrl } directors { id name } genres { id name }" +
         " packageImage { largeUrl mediumUrl } } }"
 
     private const val SEARCH_QUERY =
@@ -238,6 +238,7 @@ class DmmSource(
           source = "DMM",
           sourceId = id,
           profileUrl = id?.let { "https://video.dmm.co.jp/actress/-/detail/=/id=$it/" },
+          avatarUrl = actor.string("imageUrl").takeIf { it.isNotBlank() },
         )
       }
       .distinctBy { it.name.lowercase() }

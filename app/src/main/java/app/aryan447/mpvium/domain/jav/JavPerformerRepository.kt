@@ -73,7 +73,7 @@ class JavPerformerRepository(
     if (alreadyTried) return@withContext null
     val path = artworkStore.downloadToLocal(
       url = url,
-      headers = javBusSource.coverHeaders(),
+      headers = if (url.contains("javbus.com")) javBusSource.coverHeaders() else emptyMap(),
       keyHint = "jav_performer_$key",
       httpClient = httpClientFactory.build(),
     )
