@@ -12,6 +12,7 @@ import app.aryan447.mpvium.database.dao.PlaybackStateDao
 import app.aryan447.mpvium.database.dao.PlaylistDao
 import app.aryan447.mpvium.database.dao.RecentlyPlayedDao
 import app.aryan447.mpvium.database.dao.VideoMetadataDao
+import app.aryan447.mpvium.database.dao.WatchSessionDao
 import app.aryan447.mpvium.database.entities.CustomSeriesEntity
 import app.aryan447.mpvium.database.entities.CustomSeriesItemEntity
 import app.aryan447.mpvium.database.entities.JavFileEntity
@@ -22,6 +23,7 @@ import app.aryan447.mpvium.database.entities.PlaylistEntity
 import app.aryan447.mpvium.database.entities.PlaylistItemEntity
 import app.aryan447.mpvium.database.entities.RecentlyPlayedEntity
 import app.aryan447.mpvium.database.entities.VideoMetadataEntity
+import app.aryan447.mpvium.database.entities.WatchSessionEntity
 import app.aryan447.mpvium.domain.network.NetworkConnection
 
 @Database(
@@ -37,8 +39,9 @@ import app.aryan447.mpvium.domain.network.NetworkConnection
     CustomSeriesItemEntity::class,
     JavItemEntity::class,
     JavFileEntity::class,
+    WatchSessionEntity::class,
   ],
-  version = 11,
+  version = 12,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class)
@@ -58,4 +61,6 @@ abstract class MpviumDatabase : RoomDatabase() {
   abstract fun customSeriesDao(): CustomSeriesDao
 
   abstract fun javDao(): JavDao
+
+  abstract fun watchSessionDao(): WatchSessionDao
 }

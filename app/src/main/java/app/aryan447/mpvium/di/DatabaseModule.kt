@@ -613,6 +613,31 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
   }
 }
 
+val MIGRATION_11_12 = object : Migration(11, 12) {
+  override fun migrate(db: SupportSQLiteDatabase) {
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS `watch_sessions` (
+        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+        `mediaTitle` TEXT NOT NULL,
+        `filePath` TEXT,
+        `javCode` TEXT,
+        `startedAt` INTEGER NOT NULL,
+        `endedAt` INTEGER,
+        `watchedMs` INTEGER NOT NULL,
+        `positionSec` INTEGER NOT NULL,
+        `durationSec` INTEGER NOT NULL,
+        `completed` INTEGER NOT NULL,
+        `playbackSpeed` REAL NOT NULL
+      )
+      """.trimIndent(),
+    )
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_mediaTitle` ON `watch_sessions` (`mediaTitle`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_javCode` ON `watch_sessions` (`javCode`)")
+    db.execSQL("CREATE INDEX IF NOT EXISTS `index_watch_sessions_startedAt` ON `watch_sessions` (`startedAt`)")
+  }
+}
+
 val DatabaseModule =
   module {
     single<Json> {
@@ -627,12 +652,14 @@ val DatabaseModule =
       Room
         .databaseBuilder(context, MpviumDatabase::class.java, "mpvium.db")
         .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
+        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12)
         .fallbackToDestructiveMigration(true) // Fallback if migration fails (last resort)
         .build()
     }
 
     single { get<MpviumDatabase>().javDao() }
+
+    single { get<MpviumDatabase>().watchSessionDao() }
 
     single { get<MpviumDatabase>().videoDataDao() }
 

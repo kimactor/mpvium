@@ -118,6 +118,7 @@ class PlayerActivity :
    * Observer for MPV events.
    */
   private val playerObserver by lazy { PlayerObserver(this) }
+  private val watchSessionTracker by lazy { WatchSessionTracker(watchSessionDao, applicationScope) }
 
   // ==================== Dependency Injection ====================
 
@@ -125,6 +126,7 @@ class PlayerActivity :
    * Repository for managing playback state.
    */
   private val playbackStateRepository: PlaybackStateRepository by inject()
+  private val watchSessionDao: app.aryan447.mpvium.database.dao.WatchSessionDao by inject()
 
   /**
    * Repository for managing playlists.
@@ -640,6 +642,11 @@ class PlayerActivity :
   override fun onDestroy() {
     Log.d(TAG, "PlayerActivity onDestroy")
     MediaPlaybackService.playbackActionListener = null
+    watchSessionTracker.finish(
+      completed = false,
+      positionSec = viewModel.pos ?: 0,
+      durationSec = viewModel.duration ?: 0,
+    )
 
     runCatching {
       // OPTIMIZATION: Prevent any further UI updates or callbacks
@@ -1660,6 +1667,12 @@ class PlayerActivity :
    * @param isPaused true if playback is paused, false if playing
    */
   private fun handlePauseStateChange(isPaused: Boolean) {
+    watchSessionTracker.updatePlayback(
+      playing = !isPaused,
+      positionSec = viewModel.pos ?: 0,
+      durationSec = viewModel.duration ?: 0,
+      speed = 1f,
+    )
     if (isPaused) {
       // Only clear keep-screen-on if the preference is NOT enabled
       if (!playerPreferences.keepScreenOnWhenPaused.get()) {
@@ -1689,6 +1702,12 @@ class PlayerActivity :
         viewModel.unpause()
         return
       }
+
+      watchSessionTracker.finish(
+        completed = true,
+        positionSec = viewModel.duration ?: 0,
+        durationSec = viewModel.duration ?: 0,
+      )
 
       // Handle playlist playback
       if (playlist.isNotEmpty()) {
@@ -1851,6 +1870,12 @@ class PlayerActivity :
       mediaIdentifier = getMediaIdentifier(intent, fileName)
     }
 
+    watchSessionTracker.start(
+      mediaTitle = mediaIdentifier,
+      filePath = intent.data?.toString(),
+      javCode = intent.getStringExtra("media_code"),
+    )
+
     // Start media notification service (like YouTube - always show notification)
     startBackgroundPlayback()
 
@@ -1934,6 +1959,12 @@ class PlayerActivity :
     }
 
     viewModel.unpause()
+    watchSessionTracker.updatePlayback(
+      playing = true,
+      positionSec = viewModel.pos ?: 0,
+      durationSec = viewModel.duration ?: 0,
+      speed = 1f,
+    )
 
     startPeriodicCheckpoint()
     setupTrackChangeObserver()

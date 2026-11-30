@@ -13,6 +13,9 @@ data class JavLibraryItem(
   val genres: List<String> = emptyList(),
   val playbackState: PlaybackStateEntity? = null,
   val hasChineseSubtitle: Boolean = false,
+  val playCount: Int = 0,
+  val totalWatchedMs: Long = 0,
+  val lastWatchedAt: Long? = null,
 ) {
   val code: String get() = file.code
 

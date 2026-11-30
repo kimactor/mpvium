@@ -79,6 +79,8 @@
   <string name="jav_library_progress">已观看 %1$d%%</string>
   <string name="jav_library_resume_at">从 %1$s 继续</string>
   <string name="jav_library_watch_status">观看状态</string>
+  <string name="jav_library_watch_history">观看记录</string>
+  <string name="jav_library_watch_summary">%1$d 次 · 累计 %2$s</string>
   <string name="jav_library_overview">简介</string>
   <string name="jav_library_file_info">文件</string>
   <string name="jav_library_file_name">文件名</string>

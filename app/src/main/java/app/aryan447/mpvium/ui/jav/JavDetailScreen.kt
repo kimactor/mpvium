@@ -544,6 +544,16 @@ private fun JavFileInfoCard(item: JavLibraryItem) {
   }.let { status -> listOfNotNull(status, resume).joinToString(" · ") }
 
   PreferenceCard {
+    if (item.playCount > 0 || item.totalWatchedMs > 0) {
+      JavInfoRow(
+        stringResource(R.string.jav_library_watch_history),
+        stringResource(
+          R.string.jav_library_watch_summary,
+          item.playCount,
+          DateUtils.formatElapsedTime(item.totalWatchedMs / 1000),
+        ),
+      )
+    }
     JavInfoRow(stringResource(R.string.jav_library_watch_status), watchStatus)
     JavInfoRow(stringResource(R.string.jav_library_file_name), item.video.displayName)
     JavInfoRow(
