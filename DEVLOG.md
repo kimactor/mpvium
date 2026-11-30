@@ -20,6 +20,15 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-11-30 18:20] Change #22: Add performer roster, performer pages, and per-performer watch totals
+- **Purpose**: Users could search by actress name but could not browse performers, open one performer's filmography, or see how many of her films they watched and for how long.
+- **Approach**: Derive performers from the existing `JavItemEntity.actressesJson` names and the watch summaries already attached to `JavLibraryItem`; no new table or migration. Group names case-insensitively, aggregate films, watched films, plays and total wall-clock time, and reuse the existing `JavListRow` for the filmography. Aliases remain a later concern.
+- **Proposal**: Start with a roster + performer page instead of a complex multi-select sheet; tapping a performer is the direct "only her films" action and also works from the detail chips.
+- **Decision**: Added `JavPerformersScreen` (roster), `JavPerformerScreen(name)` (stats + filmography), a People action in the JAV library top bar, and clickable actress chips in the detail tag card. Roster rows use a monogram until performer avatars are scraped.
+- **Files**: `ui/jav/JavPerformerModels.kt`, `ui/jav/JavPerformersScreen.kt`, `ui/jav/JavLibraryScreen.kt`, `ui/jav/JavDetailScreen.kt`, `res/values/strings.xml`, `res/values-zh-rCN/strings.xml`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: Names from different sources can split one performer until alias merging lands. The roster loads the whole JAV library once; acceptable for the current library sizes. Avatars are not scraped yet, so the monogram is intentional.
+- **Verification**: Pending CI and device check.
+
 ## [2026-11-30 17:40] Change #21: Record watch sessions and show per-video play counts
 - **Purpose**: The player only stored a resume position and a boolean watched flag, so the app could not show how many times a video was watched or how much real time was spent. Performer statistics need this history as their base.
 - **Approach**: Add a `watch_sessions` table (Room 11 -> 12) instead of counters on `PlaybackStateEntity`, because playback state is upserted repeatedly and cannot distinguish a pause from a rewatch. Record actual wall-clock playback time in 10-second ticks; count a play only when a session reaches 60 seconds; keep shorter sessions for future analysis but exclude them from counts. A single IO actor owns session state so pause/resume, seeking and checkpointing cannot race the database.

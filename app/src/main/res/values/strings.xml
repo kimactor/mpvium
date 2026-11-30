@@ -914,6 +914,10 @@
   <string name="jav_library_watch_status">Watch status</string>
   <string name="jav_library_watch_history">Watch history</string>
   <string name="jav_library_watch_summary">%1$d plays · %2$s watched</string>
+  <string name="jav_library_performers">Performers</string>
+  <string name="jav_library_performers_empty_title">No performers yet</string>
+  <string name="jav_library_performers_empty_message">Scrape titles with performer names to see them here.</string>
+  <string name="jav_library_performer_summary">%1$d films · %2$d watched · %3$d plays · %4$s</string>
   <string name="jav_library_overview">Overview</string>
   <string name="jav_library_file_info">File</string>
   <string name="jav_library_file_name">Name</string>

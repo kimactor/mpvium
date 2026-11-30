@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Settings
@@ -262,6 +263,12 @@ object JavLibraryScreen : Screen {
           else -> SettingsTopBar(
             title = stringResource(R.string.jav_library_title),
             actions = {
+              IconButton(onClick = { backstack.add(JavPerformersScreen) }) {
+                Icon(
+                  Icons.Filled.People,
+                  contentDescription = stringResource(R.string.jav_library_performers),
+                )
+              }
               IconButton(onClick = { isSearching = true }) {
                 Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.jav_library_search))
               }
@@ -665,12 +672,12 @@ private fun JavBadge(
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun JavListRow(
+internal fun JavListRow(
   item: JavLibraryItem,
-  selectionMode: Boolean,
-  selected: Boolean,
+  selectionMode: Boolean = false,
+  selected: Boolean = false,
   onClick: () -> Unit,
-  onLongClick: () -> Unit,
+  onLongClick: () -> Unit = {},
 ) {
   val haptic = LocalHapticFeedback.current
   var coverRatio by remember(item.file.path, item.coverUrl) { mutableStateOf(3f / 2f) }

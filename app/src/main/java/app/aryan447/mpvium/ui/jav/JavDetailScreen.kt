@@ -7,6 +7,7 @@ import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +73,7 @@ import app.aryan447.mpvium.ui.browser.states.EmptyState
 import app.aryan447.mpvium.ui.browser.states.LoadingState
 import app.aryan447.mpvium.ui.preferences.PreferenceCard
 import app.aryan447.mpvium.ui.preferences.SettingsTopBar
+import app.aryan447.mpvium.ui.utils.LocalBackStack
 import app.aryan447.mpvium.utils.media.MediaUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -579,6 +581,8 @@ private fun JavFileInfoCard(item: JavLibraryItem) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun JavTagsCard(item: JavLibraryItem) {
+  val backstack = LocalBackStack.current
+  val actressLabel = stringResource(R.string.jav_library_actresses)
   val groups = mutableListOf<Pair<String, List<String>>>()
   if (item.actresses.isNotEmpty()) {
     groups += stringResource(R.string.jav_library_actresses) to item.actresses
@@ -619,7 +623,14 @@ private fun JavTagsCard(item: JavLibraryItem) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            values.forEach { value -> JavTagChip(value) }
+            values.forEach { value ->
+              val onClick = if (label == actressLabel) {
+                { backstack.add(JavPerformerScreen(value)) }
+              } else {
+                null
+              }
+              JavTagChip(text = value, onClick = onClick)
+            }
           }
         }
       }
@@ -628,10 +639,14 @@ private fun JavTagsCard(item: JavLibraryItem) {
 }
 
 @Composable
-private fun JavTagChip(text: String) {
+private fun JavTagChip(
+  text: String,
+  onClick: (() -> Unit)? = null,
+) {
   Surface(
     color = MaterialTheme.colorScheme.surfaceContainerHigh,
     shape = RoundedCornerShape(8.dp),
+    modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
   ) {
     Text(
       text = text,

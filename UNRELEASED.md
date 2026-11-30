@@ -23,6 +23,7 @@
 - Long-press JAV cards to select several videos and mark them watched, in progress, or unwatched.
 - JAV detail screens show the scraped overview, file facts, and actress, studio, series, and genre chips.
 - JAV detail screens show how many times a video was played and the total real watch time.
+- JAV performer roster and performer pages group films by actress and show each performer's film count, watched films, plays, and total watch time.
 
 ### Changed
 
