@@ -81,6 +81,10 @@
   <string name="jav_library_watch_status">观看状态</string>
   <string name="jav_library_watch_history">观看记录</string>
   <string name="jav_library_watch_summary">%1$d 次 · 累计 %2$s</string>
+  <string name="jav_library_performers">艺人</string>
+  <string name="jav_library_performers_empty_title">还没有艺人</string>
+  <string name="jav_library_performers_empty_message">刮削带女优信息的影片后，会在这里显示。</string>
+  <string name="jav_library_performer_summary">%1$d 部 · 已看 %2$d 部 · %3$d 次 · %4$s</string>
   <string name="jav_library_overview">简介</string>
   <string name="jav_library_file_info">文件</string>
   <string name="jav_library_file_name">文件名</string>
