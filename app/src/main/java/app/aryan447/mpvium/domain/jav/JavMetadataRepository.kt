@@ -68,6 +68,10 @@ class JavMetadataRepository(
       val performers = metadata.performers.ifEmpty {
         metadata.actresses.map { JavPerformerRef(name = it, source = metadata.source) }
       }
+      android.util.Log.e(
+        "JavMetadataRepo",
+        "scraped $code performers=${performers.size} avatars=${performers.count { !it.avatarUrl.isNullOrBlank() }}",
+      )
       performerRepository.upsertRefs(performers)
       JavScrapeResult(item)
     } catch (error: JavSourceException) {
