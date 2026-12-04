@@ -55,6 +55,10 @@ class JavLibraryRepository(
       .sortedWith(compareBy({ it.title.lowercase() }, { it.code }))
   }
 
+  suspend fun monthlyActivity(months: Int = 6): List<JavMonthActivity> = withContext(Dispatchers.IO) {
+    watchSessionDao.getAll().javMonthlyActivity(months)
+  }
+
   suspend fun getItem(code: String): JavLibraryItem? = withContext(Dispatchers.IO) {
     val metadata = javDao.getItem(code)
     val file = javDao.getFilesForCode(code).firstOrNull() ?: return@withContext null

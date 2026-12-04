@@ -20,6 +20,15 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-12-04 15:40] Change #26: Browse JAV studios, series, genres, and library statistics
+- **Purpose**: The JAV library could only be searched and sorted as one flat list. Studio, label, series, director, and genre were visible on a detail page but could not be opened as collections, and there was no JAV-specific view of watch time or top performers.
+- **Approach**: Derive entity indexes from the existing `jav_items` columns and genres JSON, so no schema change is needed. Reuse the detail chips as navigation into one generic entity screen, add a browse index for all values, and compute totals plus top lists from the same items and `watch_sessions` rows. Keep the statistics screen separate from the general Insights screen so 18+ content does not leak into everyday library statistics.
+- **Proposal**: Ship entity pages and statistics in the same branch as the performer identity work because both read the resolved performer keys. Keep the entry points inside the JAV library (filter row for Browse, Browse toolbar for Statistics) instead of adding more icons to an already crowded top bar.
+- **Decision**: Pending.
+- **Files**: Pending.
+- **Risks**: Pending.
+- **Verification**: Pending.
+
 ## [2026-12-04 15:10] Change #25: Give JAV performers stable identities, aliases, and editable profiles
 - **Purpose**: The performer roster groups films by the lowercase actress name stored in each scrape. One person scraped under a Japanese name, a romanized name, or an old name appears as separate people, and their film counts, plays, and watch time split with them. The profile table has no aliases, no biography, and only one source id per person.
 - **Approach**: Add a stable identity layer instead of rewriting the names inside `jav_items`. A performer keeps its current `key`, gains an optional `mergedIntoKey` and `description`, and gets two new tables: aliases and source references. Resolution maps a raw actress name to an alias target, then follows merge links to the final performer. JavBus, DMM, and JavDb already expose performer ids, so a repeated `(source, sourceId)` links names automatically; everything else is a manual merge. The roster and library items receive the resolved performer keys and display names so stats, search, and navigation all use one identity.
