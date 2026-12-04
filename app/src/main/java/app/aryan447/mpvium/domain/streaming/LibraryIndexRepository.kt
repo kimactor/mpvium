@@ -127,6 +127,7 @@ class LibraryIndexRepository(
         isDirty = true
         runCatching { refresh(force = true) }
       }
+    }
 
     // Observe MediaStore changes so videos downloaded externally (e.g. Telegram, browsers)
     // invalidate the library cache without requiring a manual pull-to-refresh or restart.
