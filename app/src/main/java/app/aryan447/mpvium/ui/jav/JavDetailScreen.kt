@@ -63,6 +63,8 @@ import app.aryan447.mpvium.R
 import app.aryan447.mpvium.database.entities.JavItemEntity
 import app.aryan447.mpvium.domain.jav.JavLibraryItem
 import app.aryan447.mpvium.domain.jav.JavLibraryRepository
+import app.aryan447.mpvium.domain.jav.JavPerformerDisplay
+import app.aryan447.mpvium.domain.jav.JavPerformerIndex
 import app.aryan447.mpvium.domain.jav.JavMetadataRepository
 import app.aryan447.mpvium.domain.jav.JavSubtitleFile
 import app.aryan447.mpvium.domain.jav.JavSubtitleRepository
@@ -583,9 +585,12 @@ private fun JavFileInfoCard(item: JavLibraryItem) {
 private fun JavTagsCard(item: JavLibraryItem) {
   val backstack = LocalBackStack.current
   val actressLabel = stringResource(R.string.jav_library_actresses)
+  val performers = item.performers.ifEmpty {
+    item.actresses.map { JavPerformerDisplay(JavPerformerIndex.keyOf(it), it) }
+  }
   val groups = mutableListOf<Pair<String, List<String>>>()
-  if (item.actresses.isNotEmpty()) {
-    groups += stringResource(R.string.jav_library_actresses) to item.actresses
+  if (performers.isNotEmpty()) {
+    groups += actressLabel to performers.map { it.name }
   }
   item.metadata?.studio?.takeIf { it.isNotBlank() }?.let {
     groups += stringResource(R.string.jav_library_studio) to listOf(it)
@@ -625,7 +630,9 @@ private fun JavTagsCard(item: JavLibraryItem) {
           ) {
             values.forEach { value ->
               val onClick: (() -> Unit)? = if (label == actressLabel) {
-                { backstack.add(JavPerformerScreen(value)) }
+                performers.firstOrNull { it.name == value }?.let { performer ->
+                  { backstack.add(JavPerformerScreen(performer.key, performer.name)) }
+                }
               } else {
                 null
               }

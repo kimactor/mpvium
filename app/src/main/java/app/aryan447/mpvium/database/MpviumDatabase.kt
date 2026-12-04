@@ -18,7 +18,9 @@ import app.aryan447.mpvium.database.entities.CustomSeriesEntity
 import app.aryan447.mpvium.database.entities.CustomSeriesItemEntity
 import app.aryan447.mpvium.database.entities.JavFileEntity
 import app.aryan447.mpvium.database.entities.JavItemEntity
+import app.aryan447.mpvium.database.entities.JavPerformerAliasEntity
 import app.aryan447.mpvium.database.entities.JavPerformerEntity
+import app.aryan447.mpvium.database.entities.JavPerformerSourceEntity
 import app.aryan447.mpvium.database.entities.LibraryIndexEntity
 import app.aryan447.mpvium.database.entities.PlaybackStateEntity
 import app.aryan447.mpvium.database.entities.PlaylistEntity
@@ -42,9 +44,11 @@ import app.aryan447.mpvium.domain.network.NetworkConnection
     JavItemEntity::class,
     JavFileEntity::class,
     JavPerformerEntity::class,
+    JavPerformerAliasEntity::class,
+    JavPerformerSourceEntity::class,
     WatchSessionEntity::class,
   ],
-  version = 13,
+  version = 14,
   exportSchema = true,
 )
 @TypeConverters(NetworkProtocolConverter::class)

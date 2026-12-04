@@ -10,6 +10,7 @@ data class JavLibraryItem(
   val metadata: JavItemEntity?,
   val video: Video,
   val actresses: List<String> = emptyList(),
+  val performers: List<JavPerformerDisplay> = emptyList(),
   val genres: List<String> = emptyList(),
   val playbackState: PlaybackStateEntity? = null,
   val hasChineseSubtitle: Boolean = false,
@@ -28,6 +29,9 @@ data class JavLibraryItem(
     get() = metadata?.manualCoverPath?.takeIf { it.isNotBlank() }
       ?: metadata?.localCoverPath?.takeIf { it.isNotBlank() }
       ?: metadata?.coverUrl?.takeIf { it.isNotBlank() }
+
+  val performerNames: List<String>
+    get() = performers.map { it.name }
 
   val subtitle: String
     get() = listOfNotNull(

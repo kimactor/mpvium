@@ -524,7 +524,7 @@ private fun JavInfoColumn(
   titleStyle: TextStyle,
   modifier: Modifier = Modifier,
 ) {
-  val actresses = item.actresses.joinToString(" / ")
+  val actresses = item.performerNames.ifEmpty { item.actresses }.joinToString(" / ")
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(4.dp),

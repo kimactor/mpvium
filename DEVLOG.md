@@ -20,6 +20,15 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-12-04 15:10] Change #25: Give JAV performers stable identities, aliases, and editable profiles
+- **Purpose**: The performer roster groups films by the lowercase actress name stored in each scrape. One person scraped under a Japanese name, a romanized name, or an old name appears as separate people, and their film counts, plays, and watch time split with them. The profile table has no aliases, no biography, and only one source id per person.
+- **Approach**: Add a stable identity layer instead of rewriting the names inside `jav_items`. A performer keeps its current `key`, gains an optional `mergedIntoKey` and `description`, and gets two new tables: aliases and source references. Resolution maps a raw actress name to an alias target, then follows merge links to the final performer. JavBus, DMM, and JavDb already expose performer ids, so a repeated `(source, sourceId)` links names automatically; everything else is a manual merge. The roster and library items receive the resolved performer keys and display names so stats, search, and navigation all use one identity.
+- **Proposal**: Implement the identity layer first, then add profile editing, merge/unmerge, and portrait refresh on the performer page. Keep the raw scraped names in `jav_items` so a merge remains reversible and future scrapes can still match their own spelling.
+- **Decision**: Pending.
+- **Files**: Pending.
+- **Risks**: Pending.
+- **Verification**: Pending.
+
 ## [2026-12-04 11:40] Change #24: Merge upstream mpvium 1.6.0 into the JAV fork
 - **Purpose**: The fork was based on 1.5.0 plus 1.6.0 previews; upstream shipped the final Television update, and the fork could not take it directly because of the JAV library, watch sessions, performer pages, TMDb collections, and the serialized seek fix.
 - **Approach**: Merge the `v1.6.0` tag instead of cherry-picking or rebasing 73 fork commits. Resolve the 18 conflicts by taking upstream's newer player, settings, custom-button, and language implementations, then re-applying the fork's JAV filtering, watch-session hooks, TMDb collection fields, and seek worker. Keep Room 13 and the fixed side-load signing key.
