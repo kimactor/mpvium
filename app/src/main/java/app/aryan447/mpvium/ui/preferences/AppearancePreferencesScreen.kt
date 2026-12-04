@@ -1,6 +1,5 @@
 package app.aryan447.mpvium.ui.preferences
 
-import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,8 +11,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -48,15 +49,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
+import app.aryan447.mpvium.ui.utils.LocalIsTv
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.aryan447.mpvium.R
-import app.aryan447.mpvium.preferences.AppLanguage
 import app.aryan447.mpvium.preferences.AppearancePreferences
 import app.aryan447.mpvium.preferences.HomeSection
 import app.aryan447.mpvium.preferences.BrowserPreferences
@@ -81,20 +80,14 @@ object AppearancePreferencesScreen : Screen {
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
     override fun Content() {
+        val isTv = LocalIsTv.current
         val preferences = koinInject<AppearancePreferences>()
         val browserPreferences = koinInject<BrowserPreferences>()
-        val context = LocalContext.current
         val gesturePreferences = koinInject<GesturePreferences>()
         val systemDarkTheme = isSystemInDarkTheme()
 
         val darkMode by preferences.darkMode.collectAsState()
         val darkModeLabels = DarkMode.entries.associateWith { stringResource(it.titleRes) }
-        val appLanguage by preferences.appLanguage.collectAsState()
-        val languageLabels = mapOf(
-            AppLanguage.SYSTEM to stringResource(R.string.pref_language_system),
-            AppLanguage.ENGLISH to stringResource(R.string.pref_language_english),
-            AppLanguage.CHINESE to stringResource(R.string.pref_language_chinese),
-        )
         val appTheme by preferences.appTheme.collectAsState()
         val customThemes by preferences.customThemes.collectAsState()
         val selectedCustomThemeId by preferences.selectedCustomThemeId.collectAsState()
@@ -150,6 +143,7 @@ object AppearancePreferencesScreen : Screen {
                 "appearance.auto_scroll" to 5,
                 "appearance.tap_thumbnail_to_select" to 5,
                 "appearance.show_network_thumbnails" to 5,
+                "appearance.show_poster_ratings" to 5,
                 "appearance.show_featured_hero" to 7,
                 "appearance.home_sections" to 7,
             ),
@@ -195,23 +189,6 @@ object AppearancePreferencesScreen : Screen {
                                 )
                                 PreferenceDivider()
 
-                                ExpressiveListPreference(
-                                    value = appLanguage,
-                                    onValueChange = { language ->
-                                        preferences.appLanguage.set(language)
-                                        (context as? Activity)?.recreate()
-                                    },
-                                    values = AppLanguage.entries,
-                                    valueToText = { AnnotatedString(languageLabels.getValue(it)) },
-                                    icon = { PreferenceRowIcon(icon = Icons.Outlined.Language) },
-                                    title = { Text(stringResource(R.string.pref_language_title)) },
-                                    summary = {
-                                        Text(
-                                            languageLabels.getValue(appLanguage),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    },
-                                )
                             }
 
                             PreferenceDivider()
@@ -257,45 +234,47 @@ object AppearancePreferencesScreen : Screen {
                                 enabled = darkMode != DarkMode.Light && appTheme != AppTheme.Glass
                             )
 
-                            PreferenceDivider()
+                            if (!isTv) {
+                                PreferenceDivider()
 
-                            // Floating pill navigation bar toggle
-                            val pillNavigationBar by preferences.pillNavigationBar.collectAsState()
-                            HapticSwitchPreference(
-                                value = pillNavigationBar,
-                                onValueChange = { newValue ->
-                                    preferences.pillNavigationBar.set(newValue)
-                                },
-                                icon = { PreferenceRowIcon(icon = Icons.Outlined.Smartphone) },
-                                title = { Text(text = stringResource(id = R.string.pref_appearance_pill_nav_title)) },
-                                summary = {
-                                    Text(
-                                        text = stringResource(id = R.string.pref_appearance_pill_nav_summary),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.pill_nav"),
-                            )
+                                // Floating pill navigation bar toggle
+                                val pillNavigationBar by preferences.pillNavigationBar.collectAsState()
+                                HapticSwitchPreference(
+                                    value = pillNavigationBar,
+                                    onValueChange = { newValue ->
+                                        preferences.pillNavigationBar.set(newValue)
+                                    },
+                                    icon = { PreferenceRowIcon(icon = Icons.Outlined.Smartphone) },
+                                    title = { Text(text = stringResource(id = R.string.pref_appearance_pill_nav_title)) },
+                                    summary = {
+                                        Text(
+                                            text = stringResource(id = R.string.pref_appearance_pill_nav_summary),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.pill_nav"),
+                                )
 
-                            PreferenceDivider()
+                                PreferenceDivider()
 
-                            // Bottom navigation tab labels toggle (issue #17)
-                            val showBottomNavLabels by preferences.showBottomNavLabels.collectAsState()
-                            HapticSwitchPreference(
-                                value = showBottomNavLabels,
-                                onValueChange = { newValue ->
-                                    preferences.showBottomNavLabels.set(newValue)
-                                },
-                                icon = { PreferenceRowIcon(icon = Icons.Outlined.TextFields) },
-                                title = { Text(text = stringResource(id = R.string.pref_appearance_show_bottom_nav_labels_title)) },
-                                summary = {
-                                    Text(
-                                        text = stringResource(id = R.string.pref_appearance_show_bottom_nav_labels_summary),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.bottom_nav_labels"),
-                            )
+                                // Bottom navigation tab labels toggle (issue #17)
+                                val showBottomNavLabels by preferences.showBottomNavLabels.collectAsState()
+                                HapticSwitchPreference(
+                                    value = showBottomNavLabels,
+                                    onValueChange = { newValue ->
+                                        preferences.showBottomNavLabels.set(newValue)
+                                    },
+                                    icon = { PreferenceRowIcon(icon = Icons.Outlined.TextFields) },
+                                    title = { Text(text = stringResource(id = R.string.pref_appearance_show_bottom_nav_labels_title)) },
+                                    summary = {
+                                        Text(
+                                            text = stringResource(id = R.string.pref_appearance_show_bottom_nav_labels_summary),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.bottom_nav_labels"),
+                                )
+                            }
                         }
                     }
 
@@ -383,7 +362,7 @@ object AppearancePreferencesScreen : Screen {
                                         }
                                     },
                                     icon = { PreferenceRowIcon(icon = tab.icon) },
-                                    title = { Text(text = tab.label) },
+                                    title = { Text(text = stringResource(tab.labelRes)) },
                                     enabled = canToggle,
                                 )
                                 if (tabIndex < tabsToShow.size - 1) {
@@ -508,26 +487,28 @@ object AppearancePreferencesScreen : Screen {
                                 },
                             )
 
-                            PreferenceDivider()
+                            if (!isTv) {
+                                PreferenceDivider()
 
-                            val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
-                            HapticSwitchPreference(
-                                value = tapThumbnailToSelect,
-                                onValueChange = { gesturePreferences.tapThumbnailToSelect.set(it) },
-                                icon = { PreferenceRowIcon(icon = Icons.Outlined.TouchApp) },
-                                title = {
-                                    Text(
-                                        text = stringResource(id = R.string.pref_gesture_tap_thumbnail_to_select_title),
-                                    )
-                                },
-                                summary = {
-                                    Text(
-                                        text = stringResource(id = R.string.pref_gesture_tap_thumbnail_to_select_summary),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.tap_thumbnail_to_select"),
-                            )
+                                val tapThumbnailToSelect by gesturePreferences.tapThumbnailToSelect.collectAsState()
+                                HapticSwitchPreference(
+                                    value = tapThumbnailToSelect,
+                                    onValueChange = { gesturePreferences.tapThumbnailToSelect.set(it) },
+                                    icon = { PreferenceRowIcon(icon = Icons.Outlined.TouchApp) },
+                                    title = {
+                                        Text(
+                                            text = stringResource(id = R.string.pref_gesture_tap_thumbnail_to_select_title),
+                                        )
+                                    },
+                                    summary = {
+                                        Text(
+                                            text = stringResource(id = R.string.pref_gesture_tap_thumbnail_to_select_summary),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.tap_thumbnail_to_select"),
+                                )
+                            }
 
                             PreferenceDivider()
 
@@ -548,6 +529,48 @@ object AppearancePreferencesScreen : Screen {
                                     )
                                 },
                                 modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.show_network_thumbnails"),
+                            )
+
+                            PreferenceDivider()
+
+                            val showDetailPoster by preferences.showDetailPoster.collectAsState()
+                            HapticSwitchPreference(
+                                value = showDetailPoster,
+                                onValueChange = { preferences.showDetailPoster.set(it) },
+                                icon = { PreferenceRowIcon(icon = Icons.Outlined.Movie) },
+                                title = {
+                                    Text(
+                                        text = stringResource(id = R.string.pref_appearance_show_detail_poster_title),
+                                    )
+                                },
+                                summary = {
+                                    Text(
+                                        text = stringResource(id = R.string.pref_appearance_show_detail_poster_summary),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.show_detail_poster"),
+                            )
+
+                            PreferenceDivider()
+
+                            val showPosterRatings by preferences.showPosterRatings.collectAsState()
+                            HapticSwitchPreference(
+                                value = showPosterRatings,
+                                onValueChange = { preferences.showPosterRatings.set(it) },
+                                icon = { PreferenceRowIcon(icon = Icons.Filled.Star) },
+                                title = {
+                                    Text(
+                                        text = stringResource(id = R.string.pref_appearance_show_poster_ratings_title),
+                                    )
+                                },
+                                summary = {
+                                    Text(
+                                        text = stringResource(id = R.string.pref_appearance_show_poster_ratings_summary),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                },
+                                modifier = Modifier.settingsHighlightTarget(highlightState, "appearance.show_poster_ratings"),
                             )
                         }
                     }
@@ -575,6 +598,7 @@ object AppearancePreferencesScreen : Screen {
                             )
                             val orderRaw by preferences.homeSectionOrder.collectAsState()
                             val order = remember(orderRaw) { HomeSection.parseOrder(orderRaw) }
+                            val showSpeedBinge by preferences.showSpeedBinge.collectAsState()
                             val showFeaturedHero by preferences.showFeaturedHero.collectAsState()
                             val showContinueWatching by preferences.showContinueWatching.collectAsState()
                             val showContinueListening by preferences.showContinueListening.collectAsState()
@@ -584,6 +608,7 @@ object AppearancePreferencesScreen : Screen {
                             val showMoviesSection by preferences.showMoviesSection.collectAsState()
                             val showFoldersSection by preferences.showFoldersSection.collectAsState()
                             fun isVisible(section: HomeSection): Boolean = when (section) {
+                                HomeSection.SPEED_BINGE -> showSpeedBinge
                                 HomeSection.FEATURED -> showFeaturedHero
                                 HomeSection.CONTINUE_WATCHING -> showContinueWatching
                                 HomeSection.CONTINUE_LISTENING -> showContinueListening
@@ -610,10 +635,10 @@ object AppearancePreferencesScreen : Screen {
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         preferences.moveHomeSection(section, 1)
                                     },
-                                    modifier = if (section == HomeSection.FEATURED) {
-                                        Modifier.settingsHighlightTarget(highlightState, "appearance.show_featured_hero")
-                                    } else {
-                                        Modifier
+                                    modifier = when (section) {
+                                        HomeSection.SPEED_BINGE -> Modifier.settingsHighlightTarget(highlightState, "appearance.show_speed_binge")
+                                        HomeSection.FEATURED -> Modifier.settingsHighlightTarget(highlightState, "appearance.show_featured_hero")
+                                        else -> Modifier
                                     },
                                 )
                             }
@@ -638,6 +663,7 @@ object AppearancePreferencesScreen : Screen {
 
 private fun homeSectionIcon(section: HomeSection): ImageVector =
     when (section) {
+        HomeSection.SPEED_BINGE -> Icons.Filled.GridView
         HomeSection.FEATURED -> Icons.Outlined.Movie
         HomeSection.CONTINUE_WATCHING -> Icons.Outlined.History
         HomeSection.CONTINUE_LISTENING -> Icons.Outlined.Audiotrack

@@ -14,13 +14,14 @@ android {
   // Compose 1.12.x / OkHttp 5.5.0 require compiling against API 37+.
   // targetSdk stays 36, so no runtime behavior change.
   compileSdk = 37
+  compileSdkMinor = 2
 
   defaultConfig {
     applicationId = "app.aryan447.mpvium"
     minSdk = 26
     targetSdk = 36
-    versionCode = 150
-    versionName = "1.5.0"
+    versionCode = 160
+    versionName = "1.6.0"
 
     vectorDrawables {
       useSupportLibrary = true
@@ -269,6 +270,7 @@ dependencies {
     exclude(group = "xpp3", module = "xpp3")
   }
   implementation(libs.nanohttpd)
+  implementation(libs.newpipe.extractor)
   implementation(libs.lazycolumnscrollbar)
   implementation(libs.reorderable)
   implementation(libs.haze)

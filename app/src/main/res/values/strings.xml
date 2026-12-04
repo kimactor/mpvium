@@ -20,6 +20,58 @@
   <string name="library_settings_title">Settings &amp; Preferences</string>
   <string name="library_settings_subtitle">Appearance, decoder, audio, gestures, and subtitles</string>
   <string name="pref_preferences_subtitle">Sane defaults, pro-level control</string>
+  <string name="pref_language_title">Language</string>
+  <string name="pref_language_summary">App display language</string>
+  <string name="pref_language_system">System default</string>
+  <string name="pref_section_personalize">Personalize</string>
+  <string name="pref_section_playback">Playback</string>
+  <string name="pref_section_library_media">Library &amp; Media</string>
+  <string name="pref_section_system">System</string>
+  <!-- Navigation Tabs -->
+  <string name="nav_home">Home</string>
+  <string name="nav_titles">Titles</string>
+  <string name="nav_shows">TV Shows</string>
+  <string name="nav_movies">Movies</string>
+  <string name="nav_folders">Folders</string>
+  <string name="nav_library">Library</string>
+  <string name="nav_playlists">Playlists</string>
+  <string name="nav_audio">Audio</string>
+  <!-- Home -->
+  <string name="home_greeting_1">What\'s on the binge today? 🍿</string>
+  <string name="home_greeting_2">Feeling bored? Watch something cool!</string>
+  <string name="home_greeting_3">Time for a movie night! ✨</string>
+  <string name="home_greeting_4">Discover your next obsession…</string>
+  <string name="home_greeting_5">Ready for another episode?</string>
+  <string name="home_greeting_6">Unwind with your favorite shows!</string>
+  <string name="home_greeting_7">Lights, camera, action! 🎬</string>
+  <string name="home_greeting_8">Grab some popcorn and relax!</string>
+  <string name="home_search_hint">Search TV shows, movies, videos…</string>
+  <string name="home_customize">Customize Home</string>
+  <string name="home_see_all">See all</string>
+  <string name="home_no_results">No results found</string>
+  <string name="home_no_videos">No videos detected</string>
+  <string name="home_section_up_next">Up Next</string>
+  <string name="home_section_recently_added">Recently Added</string>
+  <string name="home_section_movies_videos">Movies &amp; Videos</string>
+  <string name="home_section_browse_folders">Browse Folders</string>
+  <string name="home_movie_label">Movie</string>
+  <string name="home_continue_watching">Continue Watching</string>
+  <!-- Library -->
+  <string name="library_insights_title">Library Insights</string>
+  <string name="library_insights_summary">Collection stats and watching habits</string>
+  <string name="library_history_title">Playback History</string>
+  <string name="library_history_summary">Recently played videos and timestamps</string>
+  <string name="library_playlists_summary">Custom playlists and M3U streams</string>
+  <string name="library_network_title">Network Streaming</string>
+  <string name="library_network_summary">SMB, FTP, WebDAV connections and streams</string>
+  <string name="library_settings_title">Settings &amp; Preferences</string>
+  <string name="library_settings_summary">Appearance, decoder, audio, gestures, and subtitles</string>
+  <!-- Playlists -->
+  <string name="playlist_chip_network">Network</string>
+  <string name="playlist_chip_local">Local</string>
+  <string name="playlist_rename_title">Rename Playlist</string>
+  <string name="playlist_name_label">Playlist Name</string>
+  <string name="playlist_stream_url">Stream URL</string>
   <string name="pref_appearance_title">Appearance</string>
   <string name="pref_appearance_summary">Dark mode, Material You</string>
   <string name="pref_appearance_category_theme">Theme</string>
@@ -102,6 +154,9 @@
   <string name="pref_appearance_show_network_thumbnails_title">Show network thumbnails (Experimental)</string>
   <string name="pref_appearance_show_network_thumbnails_summary">Generate thumbnails for network streams (May increase data usage on mobile networks)</string>
   <string name="pref_appearance_category_home">Home</string>
+  <string name="pref_appearance_show_speed_binge_title">Speed Binge</string>
+  <string name="pref_appearance_show_speed_binge_summary">Show the Speed Binge grid dial on Home</string>
+  <string name="speed_binge_title">Speed Binge</string>
   <string name="pref_appearance_show_featured_hero_title">Featured banner</string>
   <string name="pref_appearance_show_featured_hero_summary">Show the featured TV show banner at the top of Home</string>
   <string name="pref_appearance_home_sections_summary">Choose which sections appear on Home and change their order</string>
@@ -386,6 +441,46 @@
   <string name="pref_advanced_mpv_conf_storage_location">Pick configuration storage location</string>
   <string name="pref_advanced_mpv_conf">Edit mpv.conf</string>
   <string name="pref_advanced_input_conf">Edit input.conf</string>
+  <string name="pref_advanced_mpv_conf_ownership">mpv.conf ownership</string>
+  <string name="pref_advanced_mpv_conf_ownership_summary_app_owned">mpvium owns every playback option</string>
+  <plurals name="pref_advanced_mpv_conf_ownership_summary_config_owned">
+    <item quantity="one">%1$d option owned by mpv.conf</item>
+    <item quantity="other">%1$d options owned by mpv.conf</item>
+  </plurals>
+  <string name="pref_mpv_conf_ownership_title">mpv.conf ownership</string>
+  <plurals name="pref_mpv_conf_ownership_active">
+    <item quantity="one">%1$d option owned by mpv.conf</item>
+    <item quantity="other">%1$d options owned by mpv.conf</item>
+  </plurals>
+  <string name="pref_mpv_conf_ownership_inactive">mpvium owns every playback option</string>
+  <string name="pref_mpv_conf_ownership_hint">mpvium leaves these options alone when a file starts, so your mpv.conf wins. Changes you make in the player still apply.</string>
+  <string name="pref_mpv_conf_ownership_empty_config_warning">Your mpv.conf is empty. Add the options you want to control before selecting groups.</string>
+  <string name="pref_mpv_conf_ownership_reset">Reset to mpvium defaults</string>
+  <string name="pref_mpv_conf_ownership_edit_config">Edit mpv.conf</string>
+  <string name="pref_mpv_conf_ownership_option_count">%1$d of %2$d options</string>
+  <string name="pref_mpv_conf_ownership_section">Option groups</string>
+  <string name="pref_mpv_conf_ownership_renderer">Renderer</string>
+  <string name="pref_mpv_conf_ownership_renderer_summary">Profile, graphics context, and OpenGL ES.</string>
+  <string name="pref_mpv_conf_ownership_decoder">Decoder</string>
+  <string name="pref_mpv_conf_ownership_decoder_summary">Hardware decoding and decoder tuning.</string>
+  <string name="pref_mpv_conf_ownership_shaders">Shaders</string>
+  <string name="pref_mpv_conf_ownership_shaders_summary">Shader chains and OpenGL buffer hints.</string>
+  <string name="pref_mpv_conf_ownership_video_filters">Video filters</string>
+  <string name="pref_mpv_conf_ownership_video_filters_summary">Brightness, contrast, saturation, and filter chains.</string>
+  <string name="pref_mpv_conf_ownership_video_geometry">Video geometry</string>
+  <string name="pref_mpv_conf_ownership_video_geometry_summary">Zoom, pan, aspect override, and panscan.</string>
+  <string name="pref_mpv_conf_ownership_audio_output">Audio output</string>
+  <string name="pref_mpv_conf_ownership_audio_output_summary">Preferred language, delay, pitch correction, and volume cap.</string>
+  <string name="pref_mpv_conf_ownership_audio_filters">Audio filters</string>
+  <string name="pref_mpv_conf_ownership_audio_filters_summary">Channel layout and audio filter chains.</string>
+  <string name="pref_mpv_conf_ownership_subtitle_loading">Subtitle loading</string>
+  <string name="pref_mpv_conf_ownership_subtitle_loading_summary">Preferred language, automatic loading, and font folder.</string>
+  <string name="pref_mpv_conf_ownership_subtitle_style">Subtitle style</string>
+  <string name="pref_mpv_conf_ownership_subtitle_style_summary">Fonts, colors, size, position, and ASS overrides.</string>
+  <string name="pref_mpv_conf_ownership_playback_timing">Playback timing</string>
+  <string name="pref_mpv_conf_ownership_playback_timing_summary">Default speed, precise seeking, and frame dropping.</string>
+  <string name="pref_mpv_conf_ownership_network_buffering">Network buffering</string>
+  <string name="pref_mpv_conf_ownership_network_buffering_summary">Demuxer cache and stream buffer sizes.</string>
   <string name="pref_advanced_dump_logs_title">Dump logs</string>
   <string name="pref_advanced_dump_logs_summary">Dumps and copies the logs to be shared with the developers</string>
   <string name="pref_advanced_verbose_logging_title">Verbose logging</string>
@@ -511,6 +606,8 @@
   <string name="player_sheets_speed_slider_label">Speed</string>
   <string name="player_sheets_speed_make_default">Make default speed</string>
   <string name="player_sheets_decoder_formatted" formatted="false">%s (%s)</string>
+  <string name="player_decoder_hw_copy_10bit_unsupported">HW (copy) unsupported for 10-bit on this device — use HW+</string>
+  <string name="player_decoder_hw_copy_unsupported">HW (copy) unsupported on this device — use HW+</string>
   <string name="numeric_chooser_value_too_big">Value too big</string>
   <string name="numeric_chooser_value_too_small">Value too small</string>
   <string name="player_sheets_more_title">More</string>
@@ -542,6 +639,7 @@
   <string name="github_repo_url" translatable="false">https://github.com/aryan447/mpvium</string>
   <string name="discord_url" translatable="false">https://discord.gg/g72fmqU7Sw</string>
   <string name="telegram_url" translatable="false">https://t.me/mpvium</string>
+  <string name="reddit_url" translatable="false">https://www.reddit.com/r/mpvium/</string>
   <string name="swap_the_volume_and_brightness_slider">Swap volume and brightness slider</string>
   <string name="pref_player_display_reduce_player_animation">Reduce player animation</string>
   <string name="pref_player_display_hide_player_control_time">Hide player control time</string>
@@ -728,8 +826,21 @@
   <string name="no_playlists_message">Create a playlist or add one from an M3U URL</string>
   <string name="no_playlists_found">No playlists found</string>
   <string name="no_playlists_found_message">Try a different search term</string>
+  <string name="playback_failed_next">Failed to play %s. Playing next…</string>
+  <string name="playback_failed_all">Unable to play videos in playlist.</string>
+  <string name="youtube_stream_title">YouTube</string>
+  <string name="youtube_playback_failed">Unable to play YouTube video.</string>
+  <string name="network_stream_url_placeholder">https://example.com/video.mp4 or YouTube URL</string>
   <string name="clear_search">Clear search</string>
+  <string name="pref_appearance_show_detail_poster_title">Show detail screen poster</string>
+  <string name="pref_appearance_show_detail_poster_summary">Display poster or backdrop artwork on movie and TV series detail screens</string>
+  <string name="pref_appearance_show_poster_ratings_title">Show poster ratings</string>
+  <string name="pref_appearance_show_poster_ratings_summary">Display TMDb rating badge at the top right of posters and episodes in Titles, Shows, and Movies</string>
+  <string name="hide_poster">Hide poster</string>
+  <string name="show_poster">Show poster</string>
   <!-- Manual watch status (Mark as) -->
+  <string name="fix_match">Fix match</string>
+  <string name="more_options">More options</string>
   <string name="mark_as_action">Mark as</string>
   <string name="mark_as_title">Mark %1$d video(s) as</string>
   <string name="mark_as_last_played">Last played</string>
@@ -765,7 +876,7 @@
   <string name="search">Search</string>
   <string name="titles_search_placeholder">Search titles…</string>
   <string name="titles_filter_all">All</string>
-  <string name="titles_filter_shows">TV Shows</string>
+  <string name="titles_filter_shows">Shows</string>
   <string name="titles_filter_movies">Movies</string>
   <string name="titles_empty_no_titles_title">No titles detected</string>
   <string name="titles_empty_no_titles_message">Add movies or TV shows to your device storage to see them here</string>

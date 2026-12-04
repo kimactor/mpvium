@@ -50,7 +50,8 @@ object MediaInfoParser {
         "GalaxyRG", "MkvCage", "Joy", "BonsaiHD", "TrollHD",
         "NOGRP", "Pahe", "Tigole", "PHOCiS", "RUSTED", "DSNP",
         "PECULATE", "SuccessfulCrab", "PLAY", "HONE", "KOGI",
-        "DEMAND", "RARBG", "SPARKS", "AMIABLE", "FGT", "ROVERS"
+        "DEMAND", "RARBG", "SPARKS", "AMIABLE", "FGT", "ROVERS",
+        "Raizel", "Commie", "Coalgirls", "Dame-Desu", "GJM", "MTBB", "Beatrice-Raws", "VCB-Studio"
     )
 
     // ── Metadata keywords (noise) ────────────────────────────────────────────────
@@ -95,7 +96,8 @@ object MediaInfoParser {
         "10bit", "8bit", "hdr", "hdr10", "dolby",
         "vision", "sdr", "bt709", "bt2020", "hlg", "pq",
         "batch", "dvd", "uncensored", "censored",
-        "horriblesubs", "subsplease"
+        "horriblesubs", "subsplease", "audio", "dualaudio", "dual-audio",
+        "esub", "esubs", "msub", "msubs"
     )
 
     private val FILE_EXTENSIONS = setOf(
@@ -122,14 +124,17 @@ object MediaInfoParser {
         """\b(\d{1,2})[xX](\d{1,4})(?:(?:[xX]|-)\s*(?!480|576|720|1080|2160|\d{3,4}[pPiI]|19\d\d|20\d\d)(?:\d{1,2}[xX])?\d{1,4})*\b"""
     )
 
-    // EP marker: EP05, Ep5 — with word boundary to avoid matching inside words
-    private val EP_MARKER_REGEX = Regex("""\b[Ee][Pp](\d{1,4})\b""")
+    // EP marker: EP05, Ep 5, Ep.05, Ep_05 — with word boundary to avoid matching inside words
+    private val EP_MARKER_REGEX = Regex("""\b[Ee][Pp][\s._-]*(\d{1,4})\b""")
 
-    // Episode word: Episode 5, EPISODE 05
-    private val EPISODE_WORD_REGEX = Regex("""\b[Ee]pisode\s*(\d{1,4})\b""")
+    // Episode word: Episode 5, Episode.05, EPISODE_05
+    private val EPISODE_WORD_REGEX = Regex("""\b[Ee]pisode[\s._-]*(\d{1,4})\b""")
 
-    // Season word: Season 3, SEASON 3
-    private val SEASON_WORD_REGEX = Regex("""\b[Ss]eason\s*(\d{1,2})\b""")
+    // Season word: Season 3, Season.3, SEASON_3
+    private val SEASON_WORD_REGEX = Regex("""\b[Ss]eason[\s._-]*(\d{1,2})\b""")
+
+    // Standalone zero-padded/multi-digit episode marker without season: E01, E02, E12
+    private val STANDALONE_E_REGEX = Regex("""(?:^|[\s._-])[Ee](\d{2,3})\b""")
 
     // Four-digit year (19xx / 20xx). A movie title can itself contain a
     // year-like number (1917, 2012, Blade Runner 2049), so candidates are
@@ -222,6 +227,7 @@ object MediaInfoParser {
         val epWordMatch = EPISODE_WORD_REGEX.find(fileName)
         val seasonWordMatch = SEASON_WORD_REGEX.find(fileName)
         val epMarkerMatch = EP_MARKER_REGEX.find(fileName)
+        val standaloneEMatch = STANDALONE_E_REGEX.find(fileName)
 
         var season: Int? = null
         var episode: Int? = null
@@ -244,6 +250,10 @@ object MediaInfoParser {
         else if (epMarkerMatch != null) {
             episode = epMarkerMatch.groupValues[1].toIntOrNull()
         }
+        // Priority 5: Standalone E02 format
+        else if (standaloneEMatch != null) {
+            episode = standaloneEMatch.groupValues[1].toIntOrNull()
+        }
 
         // Season from "Season X" format (e.g., "Attack on Titan Season 3 Episode 12")
         if (season == null && seasonWordMatch != null) {
@@ -253,7 +263,7 @@ object MediaInfoParser {
         // Step 2: Extract year (from original filename)
         // Be careful not to grab episode numbers as years — skip if year is part of S01E2020 etc.
         val yearMatch = findYear(
-            fileName, seMatch, crossMatch, epWordMatch, seasonWordMatch, epMarkerMatch
+            fileName, seMatch, crossMatch, epWordMatch, seasonWordMatch, epMarkerMatch, standaloneEMatch
         )
         val year = yearMatch?.value
 
@@ -267,7 +277,7 @@ object MediaInfoParser {
         // For movies: title is everything before the year
         val titleBoundary = findTitleBoundary(
             fileName, seMatch, crossMatch, epWordMatch,
-            seasonWordMatch, epMarkerMatch, yearMatch
+            seasonWordMatch, epMarkerMatch, standaloneEMatch, yearMatch
         )
 
         // Step 5: Extract and clean the title
@@ -281,7 +291,7 @@ object MediaInfoParser {
         // Step 6: Attempt to extract episode title (text after episode marker)
         // e.g., "Breaking.Bad.S05E16.Felina.720p.mkv" → episodeTitle = "Felina"
         var episodeTitle: String? = null
-        val episodeEndIndex = getEpisodeEndIndex(seMatch, crossMatch, epWordMatch, epMarkerMatch)
+        val episodeEndIndex = getEpisodeEndIndex(seMatch, crossMatch, epWordMatch, epMarkerMatch, standaloneEMatch)
         if (episodeEndIndex != null && episodeEndIndex < fileName.length) {
             val afterEpisode = fileName.substring(episodeEndIndex)
             val candidateEpTitle = cleanRawTitle(afterEpisode, yearToRemove = year)
@@ -314,7 +324,27 @@ object MediaInfoParser {
             }
         }
 
-        // Step 7b: Leading episode pattern (e.g. "01 - Title.mkv" or "01.mkv")
+        // Step 7b: Detect anime episode numbering without dash separator
+        // Examples: [Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88), [SubsPlease] Bleach 366 (1080p), Title_01.mkv
+        if (episode == null) {
+            val animeEpResult = detectAnimeEpisode(fileName, yearMatch)
+            if (animeEpResult != null) {
+                episode = animeEpResult.first
+                if (season == null) season = 1
+                if (animeEpResult.second != null) {
+                    val candidate = cleanRawTitle(animeEpResult.second!!, yearToRemove = year)
+                    if (candidate.isNotBlank() && candidate != cleanTitle) {
+                        episodeTitle = candidate
+                    }
+                }
+                val candidateTitle = cleanRawTitle(animeEpResult.third, yearToRemove = year)
+                if (candidateTitle.isNotBlank()) {
+                    cleanTitle = candidateTitle
+                }
+            }
+        }
+
+        // Step 7c: Leading episode pattern (e.g. "01 - Title.mkv" or "01.mkv")
         if (episode == null) {
             val stripped = stripBracketsAndExtension(fileName).trim()
             val leadingMatch = Regex("""^(\d{1,4})\s*[-._]\s*(.+)$""").find(stripped)
@@ -399,13 +429,15 @@ object MediaInfoParser {
         crossMatch: MatchResult?,
         epWordMatch: MatchResult?,
         seasonWordMatch: MatchResult?,
-        epMarkerMatch: MatchResult?
+        epMarkerMatch: MatchResult?,
+        standaloneEMatch: MatchResult?
     ): MatchResult? {
         val markerStart = listOfNotNull(
             seMatch?.range?.first,
             crossMatch?.range?.first,
             epWordMatch?.range?.first,
             epMarkerMatch?.range?.first,
+            standaloneEMatch?.range?.first,
             seasonWordMatch?.range?.first
         ).minOrNull()
 
@@ -416,6 +448,7 @@ object MediaInfoParser {
             crossMatch?.range,
             epWordMatch?.range,
             epMarkerMatch?.range,
+            standaloneEMatch?.range,
             seasonWordMatch?.range
         )
         val candidates = YEAR_REGEX.findAll(fileName)
@@ -488,6 +521,58 @@ object MediaInfoParser {
         return if (match.range.first > 0) fileName.substring(0, match.range.first) else null
     }
 
+    // ── Helper: Detect anime episode numbering without a dash separator ─────────
+
+    private val LEADING_BRACKET_GROUP_REGEX = Regex("""^\s*(?:\[[^]]+]|【[^】]+】|\([^)]+\))\s*""")
+    private val ANIME_EPISODE_TRAILING_METADATA_REGEX = Regex(
+        """^[\s_]*(?:[\[\(\{【（]|(?:\d{3,4}[pPiI]|[48][kK]|bluray|bdrip|webrip|web-dl|x264|x265|hevc|flac|aac|dual|multi)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+    private val ANIME_EPISODE_REGEX by lazy {
+        Regex(
+            """[\s_]+(\d{1,4})(?:[vV]\d+)?(?:\s*-\s*\d{1,4})?(?:[\s_]*-(?:[\s_]*(.+?))?)?(?=[\s_]*[\[\(\{【（]|[\s_]+(?:\d{3,4}[pPiI]|[48][kK]|bluray|bdrip|webrip|web-dl|x264|x265|hevc|flac|aac|dual|multi)\b|[\s_]*(?:\.(?:${FILE_EXTENSIONS.joinToString("|")})|$))""",
+            RegexOption.IGNORE_CASE
+        )
+    }
+
+    private fun detectAnimeEpisode(fileName: String, yearMatch: MatchResult? = null): Triple<Int, String?, String>? {
+        val matches = ANIME_EPISODE_REGEX.findAll(fileName).toList()
+        if (matches.isEmpty()) return null
+
+        for (match in matches.reversed()) {
+            val rawEp = match.groupValues[1]
+            val ep = rawEp.toIntOrNull() ?: continue
+
+            // Guard: don't match resolution or release year-like numbers
+            if (ep in setOf(360, 480, 576, 720, 1080, 2160)) continue
+            if (ep in 1900..2100 || ep > 1999) continue
+
+            val hasLeadingGroup = LEADING_BRACKET_GROUP_REGEX.containsMatchIn(fileName)
+            val hasLeadingZero = rawEp.length > 1 && rawEp.startsWith("0")
+            val epTitle = match.groupValues.getOrNull(2)?.takeIf { it.isNotBlank() }
+
+            if (yearMatch != null) {
+                if (ep.toString() == yearMatch.value) continue
+                if (match.range.first < yearMatch.range.first) {
+                    if (!hasLeadingZero && !hasLeadingGroup && epTitle == null) continue
+                }
+            }
+
+            val afterEp = fileName.substring(match.range.last + 1)
+            val hasMetadataAfter = ANIME_EPISODE_TRAILING_METADATA_REGEX.containsMatchIn(afterEp)
+            // Guard: numbers without leading brackets or leading zeros must have at least 2 digits
+            // and trailing metadata (or an explicit episode title) to avoid misclassifying movie sequels
+            // like "Avatar 2 1080p" or "Iron Man 2" as TV series episodes (issue #226).
+            if (!hasLeadingGroup && !hasLeadingZero && (rawEp.length < 2 || !hasMetadataAfter) && epTitle == null) {
+                continue
+            }
+
+            val titlePrefix = fileName.substring(0, match.range.first)
+            return Triple(ep, epTitle, titlePrefix)
+        }
+        return null
+    }
+
     // ── Helper: Japanese season extraction ───────────────────────────────────────
 
     private fun extractJapaneseSeason(text: String): Int? {
@@ -505,6 +590,7 @@ object MediaInfoParser {
         epWordMatch: MatchResult?,
         seasonWordMatch: MatchResult?,
         epMarkerMatch: MatchResult?,
+        standaloneEMatch: MatchResult?,
         yearMatch: MatchResult?
     ): Int? {
         // For TV shows: title ends at the earliest season/episode marker
@@ -516,6 +602,7 @@ object MediaInfoParser {
         crossMatch?.range?.first?.let { candidates.add(it) }
         epWordMatch?.range?.first?.let { candidates.add(it) }
         epMarkerMatch?.range?.first?.let { candidates.add(it) }
+        standaloneEMatch?.range?.first?.let { candidates.add(it) }
 
         // If season word comes before episode word, use season as boundary
         seasonWordMatch?.range?.first?.let { seasonStart ->
@@ -546,7 +633,8 @@ object MediaInfoParser {
         seMatch: MatchResult?,
         crossMatch: MatchResult?,
         epWordMatch: MatchResult?,
-        epMarkerMatch: MatchResult?
+        epMarkerMatch: MatchResult?,
+        standaloneEMatch: MatchResult?
     ): Int? {
         // Pick the one that was actually used for episode detection (highest priority first)
         return when {
@@ -554,6 +642,7 @@ object MediaInfoParser {
             crossMatch != null -> crossMatch.range.last + 1
             epWordMatch != null -> epWordMatch.range.last + 1
             epMarkerMatch != null -> epMarkerMatch.range.last + 1
+            standaloneEMatch != null -> standaloneEMatch.range.last + 1
             else -> null
         }
     }
@@ -575,6 +664,9 @@ object MediaInfoParser {
 
     private fun cleanRawTitle(raw: String, yearToRemove: String? = null): String {
         var title = raw
+            // Remove Telegram links and @channel handles (stop at underscores/dots/spaces so underscore-delimited titles stay intact)
+            .replace(Regex("""(?:https?://)?\bt\.me/[A-Za-z0-9_/+]+""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""@[A-Za-z0-9]{2,}"""), " ")
             // Remove brackets and their content
             .replace(Regex("""%5B.*?%5D""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\[.*?]"""), " ")
@@ -625,6 +717,9 @@ object MediaInfoParser {
 
         // Remove EP marker patterns
         title = title.replace(EP_MARKER_REGEX, " ")
+
+        // Remove standalone E02 patterns
+        title = title.replace(STANDALONE_E_REGEX, " ")
 
         // Remove episode word patterns
         title = title.replace(EPISODE_WORD_REGEX, " ")

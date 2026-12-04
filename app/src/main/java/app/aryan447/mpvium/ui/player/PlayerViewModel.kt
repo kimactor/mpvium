@@ -374,6 +374,13 @@ class PlayerViewModel(
   private val _controlsShown = MutableStateFlow(false)
   val controlsShown: StateFlow<Boolean> = _controlsShown.asStateFlow()
 
+  private val _controlsInteractionTimestamp = MutableStateFlow(0L)
+  val controlsInteractionTimestamp: StateFlow<Long> = _controlsInteractionTimestamp.asStateFlow()
+
+  fun keepControlsAlive() {
+    _controlsInteractionTimestamp.value = android.os.SystemClock.uptimeMillis()
+  }
+
   private val _seekBarShown = MutableStateFlow(false)
   val seekBarShown: StateFlow<Boolean> = _seekBarShown.asStateFlow()
 
@@ -493,7 +500,7 @@ class PlayerViewModel(
       audioPreferences.volumeBoostCap.changes().collect { cap ->
         val maxVol = 100 + cap
         runCatching {
-          MPVLib.setPropertyString("volume-max", maxVol.toString())
+          MpvConfigWriter.setPropertyString("volume-max", maxVol.toString())
 
           // Clamp current volume if it exceeds the new limit
           val currentMpvVol = mpvVolume ?: 100
@@ -524,10 +531,10 @@ class PlayerViewModel(
           val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || videoDuration < 120 || isLoopActive
 
           // Update hr-seek settings dynamically
-          MPVLib.setPropertyString("hr-seek", if (shouldUsePreciseSeeking) "yes" else "no")
-          MPVLib.setPropertyString("hr-seek-framedrop", "yes")
-          MPVLib.setPropertyString("hr-seek-demuxer-offset", "0")
-          MPVLib.setPropertyString("framedrop", "vo")
+          MpvConfigWriter.setPropertyString("hr-seek", if (shouldUsePreciseSeeking) "yes" else "no")
+          MpvConfigWriter.setPropertyString("hr-seek-framedrop", "yes")
+          MpvConfigWriter.setPropertyString("hr-seek-demuxer-offset", "0")
+          MpvConfigWriter.setPropertyString("framedrop", "vo")
         }
       }
     }
@@ -546,7 +553,8 @@ class PlayerViewModel(
   }
 
   // Cached values
-  private val doubleTapToSeekDuration by lazy { gesturePreferences.doubleTapToSeekDuration.get() }
+  private val doubleTapToSeekDuration: Int
+    get() = gesturePreferences.doubleTapToSeekDuration.get()
   private val inputMethodManager by lazy {
     host.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
   }
@@ -626,6 +634,61 @@ class PlayerViewModel(
   }
 
   // ==================== Decoder ====================
+
+  private var decoderSwitchJob: Job? = null
+
+  fun updateDecoder(decoder: Decoder) {
+    decoderSwitchJob?.cancel()
+    decoderSwitchJob =
+      viewModelScope.launch(Dispatchers.IO) {
+        val wasPaused = MPVLib.getPropertyBoolean("pause") ?: (paused == true)
+        val savedPos = MPVLib.getPropertyDouble("time-pos")
+
+        // Ensure 10-bit HEVC/H.264 profiles are never filtered out by mpv.
+        MPVLib.setPropertyString("hwdec-codecs", "all")
+        MPVLib.setPropertyString("hwdec", decoder.value)
+
+        // Reload the video pipeline so MediaCodec cleanly initializes or tears down
+        // (e.g. P010 10-bit buffer negotiation on MediaTek when switching no <-> mediacodec-copy).
+        runCatching {
+          MPVLib.command("video-reload")
+        }.onFailure {
+          if (savedPos != null && savedPos >= 0.0) {
+            runCatching { MPVLib.command("seek", savedPos.toString(), "absolute+exact") }
+          }
+        }
+
+        delay(250L)
+
+        // Preserve exact time-pos and pause state across the reload.
+        if (savedPos != null && savedPos >= 0.0) {
+          val currentPos = MPVLib.getPropertyDouble("time-pos")
+          val tolerance = if (wasPaused) 0.05 else 1.0
+          if (currentPos == null || abs(currentPos - savedPos) > tolerance) {
+            MPVLib.command("seek", savedPos.toString(), "absolute+exact")
+          }
+        }
+        MPVLib.setPropertyBoolean("pause", wasPaused)
+
+        // Safety net: verify hwdec-current after reload. If mediacodec-copy failed to stick
+        // (e.g. unsupported 10-bit P010 buffer negotiation), fall back cleanly and notify the user.
+        val activeHwdec = MPVLib.getPropertyString("hwdec-current")
+        if (decoder == Decoder.HW && activeHwdec != Decoder.HW.value) {
+          val fallback = activeHwdec?.takeIf { it.isNotBlank() } ?: Decoder.SW.value
+          MPVLib.setPropertyString("hwdec", fallback)
+          val pixFmt = MPVLib.getPropertyString("video-params/pixelformat").orEmpty()
+          val msgRes =
+            if (pixFmt.contains("10")) {
+              R.string.player_decoder_hw_copy_10bit_unsupported
+            } else {
+              R.string.player_decoder_hw_copy_unsupported
+            }
+          withContext(Dispatchers.Main) {
+            showToast(host.context.getString(msgRes))
+          }
+        }
+      }
+  }
 
   // ==================== Audio/Subtitle Management ====================
 
@@ -775,8 +838,8 @@ class PlayerViewModel(
         // Apply saved custom aspect ratio
         _currentAspectRatio.value = savedCustomRatio
         runCatching {
-          MPVLib.setPropertyDouble("panscan", 0.0)
-          MPVLib.setPropertyDouble("video-aspect-override", savedCustomRatio)
+          MpvConfigWriter.setPropertyDouble("panscan", 0.0)
+          MpvConfigWriter.setPropertyDouble("video-aspect-override", savedCustomRatio)
         }
       } else {
         // Apply saved standard aspect mode (Fit, Crop, or Stretch)
@@ -785,12 +848,12 @@ class PlayerViewModel(
         runCatching {
           when (savedAspect) {
             VideoAspect.Fit -> {
-              MPVLib.setPropertyDouble("panscan", 0.0)
-              MPVLib.setPropertyDouble("video-aspect-override", -1.0)
+              MpvConfigWriter.setPropertyDouble("panscan", 0.0)
+              MpvConfigWriter.setPropertyDouble("video-aspect-override", -1.0)
             }
             VideoAspect.Crop -> {
-              MPVLib.setPropertyDouble("video-aspect-override", -1.0)
-              MPVLib.setPropertyDouble("panscan", 1.0)
+              MpvConfigWriter.setPropertyDouble("video-aspect-override", -1.0)
+              MpvConfigWriter.setPropertyDouble("panscan", 1.0)
             }
             VideoAspect.Stretch -> {
               @Suppress("DEPRECATION")
@@ -804,8 +867,8 @@ class PlayerViewModel(
               } else {
                 dm.widthPixels.toDouble() / dm.heightPixels.toDouble()
               }
-              MPVLib.setPropertyDouble("video-aspect-override", screenRatio)
-              MPVLib.setPropertyDouble("panscan", 0.0)
+              MpvConfigWriter.setPropertyDouble("video-aspect-override", screenRatio)
+              MpvConfigWriter.setPropertyDouble("panscan", 0.0)
             }
           }
         }
@@ -814,7 +877,7 @@ class PlayerViewModel(
       // 2. Reset Video Zoom
       if (_videoZoom.value != 0f) {
           _videoZoom.value = 0f
-          runCatching { MPVLib.setPropertyDouble("video-zoom", 0.0) }
+          runCatching { MpvConfigWriter.setPropertyDouble("video-zoom", 0.0) }
       }
 
       // 3. Reset Video Pan
@@ -822,8 +885,8 @@ class PlayerViewModel(
           _videoPanX.value = 0f
           _videoPanY.value = 0f
           runCatching {
-              MPVLib.setPropertyDouble("video-pan-x", 0.0)
-              MPVLib.setPropertyDouble("video-pan-y", 0.0)
+              MpvConfigWriter.setPropertyDouble("video-pan-x", 0.0)
+              MpvConfigWriter.setPropertyDouble("video-pan-y", 0.0)
           }
       }
       // ---------------------------------------------------
@@ -1889,6 +1952,38 @@ class PlayerViewModel(
     }
   }
 
+  fun handleMediaPrevious() {
+    when (gesturePreferences.mediaPreviousGesture.get()) {
+      SingleActionGesture.Seek -> seekBy(-doubleTapToSeekDuration)
+      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.Custom -> viewModelScope.launch(Dispatchers.IO) {
+        MPVLib.command("keypress", CustomKeyCodes.MediaPrevious.keyCode)
+      }
+      SingleActionGesture.None -> {}
+    }
+  }
+
+  fun handleMediaPlay() {
+    when (gesturePreferences.mediaPlayGesture.get()) {
+      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.Custom -> viewModelScope.launch(Dispatchers.IO) {
+        MPVLib.command("keypress", CustomKeyCodes.MediaPlay.keyCode)
+      }
+      SingleActionGesture.Seek, SingleActionGesture.None -> {}
+    }
+  }
+
+  fun handleMediaNext() {
+    when (gesturePreferences.mediaNextGesture.get()) {
+      SingleActionGesture.Seek -> seekBy(doubleTapToSeekDuration)
+      SingleActionGesture.PlayPause -> pauseUnpause()
+      SingleActionGesture.Custom -> viewModelScope.launch(Dispatchers.IO) {
+        MPVLib.command("keypress", CustomKeyCodes.MediaNext.keyCode)
+      }
+      SingleActionGesture.None -> {}
+    }
+  }
+
   // ==================== Video Zoom ====================
 
   fun setVideoZoom(zoom: Float) {
@@ -2469,10 +2564,12 @@ class PlayerViewModel(
   fun hasPrevious(): Boolean = (host as? PlayerActivity)?.hasPrevious() ?: false
 
   fun playNext() {
+    (host as? PlayerActivity)?.resetConsecutivePlaybackErrors()
     (host as? PlayerActivity)?.playNext()
   }
 
   fun playPrevious() {
+    (host as? PlayerActivity)?.resetConsecutivePlaybackErrors()
     (host as? PlayerActivity)?.playPrevious()
   }
 
@@ -2647,12 +2744,43 @@ class PlayerViewModel(
     if (raw.isBlank()) return
     val commands = app.aryan447.mpvium.preferences.CustomCommandParser.parse(raw)
     if (commands.isEmpty()) return
+    val scriptsDir = File(host.context.filesDir, "scripts")
     for (cmd in commands) {
+      val resolvedCmd = resolveCustomCommand(cmd, scriptsDir)
       runCatching {
-        MPVLib.command(*cmd.toTypedArray())
+        MPVLib.command(*resolvedCmd.toTypedArray())
       }.onFailure { e ->
-        Log.e("PlayerViewModel", "Failed to run custom command: ${cmd.joinToString(" ")}", e)
+        Log.e("PlayerViewModel", "Failed to run custom command: ${resolvedCmd.joinToString(" ")}", e)
       }
+    }
+  }
+
+  private fun resolveCustomCommand(cmd: List<String>, scriptsDir: File): List<String> {
+    if (cmd.isEmpty() || cmd[0] != "script-binding" || cmd.size < 2) return cmd
+
+    val target = cmd[1]
+    if (!target.contains('/')) return cmd
+
+    val scriptName = target.substringBefore('/')
+    val bindingName = target.substringAfter('/')
+
+    if (!scriptsDir.exists()) {
+      showToast("Script '$scriptName' not found in scripts")
+      return cmd
+    }
+
+    val scriptFiles = scriptsDir.listFiles() ?: return cmd
+    val matched = scriptFiles.firstOrNull { file ->
+      file.isFile && file.name.substringBeforeLast('.').equals(scriptName, ignoreCase = true)
+    }
+
+    return if (matched != null) {
+      val matchedStem = matched.name.substringBeforeLast('.')
+      listOf(cmd[0], "$matchedStem/$bindingName") + cmd.drop(2)
+    } else {
+      Log.w("PlayerViewModel", "Script '$scriptName' not found in ${scriptsDir.path}")
+      showToast("Script '$scriptName' not found in Manage scripts")
+      cmd
     }
   }
 
@@ -2665,6 +2793,8 @@ class PlayerViewModel(
     cachePollJob = null
     seekRequests.close()
     mpvPollExecutor.shutdownNow()
+    decoderSwitchJob?.cancel()
+    decoderSwitchJob = null
     super.onCleared()
   }
 }

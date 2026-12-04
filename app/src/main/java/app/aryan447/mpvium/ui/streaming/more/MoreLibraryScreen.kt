@@ -82,7 +82,7 @@ object MoreLibraryScreen : Screen {
         TopAppBar(
           title = {
             Text(
-              text = stringResource(R.string.library_title),
+              text = stringResource(R.string.nav_library),
               style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             )
           },
@@ -111,7 +111,7 @@ object MoreLibraryScreen : Screen {
         item {
           LibraryItemCard(
             title = stringResource(R.string.library_insights_title),
-            subtitle = stringResource(R.string.library_insights_subtitle),
+            subtitle = stringResource(R.string.library_insights_summary),
             icon = Icons.Filled.Insights,
             onClick = { backstack.add(InsightsScreen) },
           )
@@ -120,7 +120,7 @@ object MoreLibraryScreen : Screen {
         item {
           LibraryItemCard(
             title = stringResource(R.string.library_history_title),
-            subtitle = stringResource(R.string.library_history_subtitle),
+            subtitle = stringResource(R.string.library_history_summary),
             icon = Icons.Filled.History,
             onClick = { backstack.add(RecentlyPlayedScreen) },
           )
@@ -128,8 +128,8 @@ object MoreLibraryScreen : Screen {
 
         item {
           LibraryItemCard(
-            title = stringResource(R.string.library_playlists_title),
-            subtitle = stringResource(R.string.library_playlists_subtitle),
+            title = stringResource(R.string.nav_playlists),
+            subtitle = stringResource(R.string.library_playlists_summary),
             icon = Icons.AutoMirrored.Filled.PlaylistPlay,
             onClick = { backstack.add(PlaylistScreen) },
           )
@@ -165,7 +165,7 @@ object MoreLibraryScreen : Screen {
         item {
           LibraryItemCard(
             title = stringResource(R.string.library_network_title),
-            subtitle = stringResource(R.string.library_network_subtitle),
+            subtitle = stringResource(R.string.library_network_summary),
             icon = Icons.Filled.Language,
             onClick = { backstack.add(NetworkStreamingScreen) },
           )
@@ -175,7 +175,7 @@ object MoreLibraryScreen : Screen {
           Spacer(modifier = Modifier.height(8.dp))
           LibraryItemCard(
             title = stringResource(R.string.library_settings_title),
-            subtitle = stringResource(R.string.library_settings_subtitle),
+            subtitle = stringResource(R.string.library_settings_summary),
             icon = Icons.Filled.Settings,
             onClick = { backstack.add(PreferencesScreen) },
           )

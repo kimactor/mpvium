@@ -1,5 +1,8 @@
 package app.aryan447.mpvium.ui.streaming.series
 
+import android.content.res.Configuration
+
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,17 +38,30 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.SuggestionChipDefaults
 import app.aryan447.mpvium.ui.theme.LocalGlass
 import app.aryan447.mpvium.ui.theme.glassButtonContainerColor
 import app.aryan447.mpvium.ui.theme.glassButtonContentColor
 import app.aryan447.mpvium.ui.theme.glassFilterChipColors
+import app.aryan447.mpvium.ui.theme.glassMenuContainerColor
 import app.aryan447.mpvium.ui.theme.glassRimColor
 import app.aryan447.mpvium.ui.theme.glassSheen
 import app.aryan447.mpvium.ui.theme.glassSheetContainerColor
@@ -58,10 +75,12 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import app.aryan447.mpvium.preferences.preference.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,11 +107,15 @@ import app.aryan447.mpvium.R
 import app.aryan447.mpvium.domain.streaming.LibraryIndexRepository
 import app.aryan447.mpvium.domain.streaming.StreamingArtworkStore
 import app.aryan447.mpvium.domain.streaming.StreamingMetadataRepository
+import app.aryan447.mpvium.preferences.AppearancePreferences
+import app.aryan447.mpvium.preferences.BrowserPreferences
+import app.aryan447.mpvium.preferences.MediaLayoutMode
 import app.aryan447.mpvium.repository.intro.IntroSkipRepository
 import app.aryan447.mpvium.domain.streaming.model.LocalEpisode
 import app.aryan447.mpvium.domain.streaming.model.LocalSeries
 import app.aryan447.mpvium.domain.media.model.Video
 import app.aryan447.mpvium.repository.wyzie.WyzieTmdbResult
+import app.aryan447.mpvium.ui.browser.components.MediaLayoutToggle
 import app.aryan447.mpvium.ui.browser.dialogs.DeleteConfirmationDialog
 import app.aryan447.mpvium.ui.browser.dialogs.MarkAsDialog
 import app.aryan447.mpvium.presentation.Screen
@@ -128,6 +151,11 @@ data class SeriesDetailScreen(
     val customSeriesRepository = koinInject<app.aryan447.mpvium.database.repository.CustomSeriesRepository>()
     val artworkStore = koinInject<StreamingArtworkStore>()
     val introSkipRepository = koinInject<IntroSkipRepository>()
+    val appearancePreferences = koinInject<AppearancePreferences>()
+    val browserPreferences = koinInject<BrowserPreferences>()
+    val showDetailPoster by appearancePreferences.showDetailPoster.collectAsState()
+    val showPosterRatings by appearancePreferences.showPosterRatings.collectAsState()
+    val layoutEpisodes by browserPreferences.layoutEpisodes.collectAsState()
     val coroutineScope = rememberCoroutineScope()
 
     val isCustomSeries = remember(seriesId) { seriesId.startsWith("custom:") }
@@ -150,9 +178,10 @@ data class SeriesDetailScreen(
     var markAsEpisode by remember { mutableStateOf<LocalEpisode?>(null) }
     // Show-level Mark as: applies to all episodes (e.g. mark whole show finished)
     var markShowAsOpen by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
     val currentTheme = LocalAppTheme.current
-    val auraArtwork = series?.posterUrl ?: series?.backdropUrl
+    val auraArtwork = if (showDetailPoster) (series?.posterUrl ?: series?.backdropUrl) else null
     DisposableEffect(auraArtwork, currentTheme) {
       if (currentTheme == AppTheme.Aura && !auraArtwork.isNullOrBlank()) {
         AuraThemeManager.setPreviewArtwork(auraArtwork)
@@ -281,142 +310,209 @@ data class SeriesDetailScreen(
         val backdropUrl = currentSeries.backdropUrl ?: currentSeries.posterUrl
         val fallbackVideo = currentSeries.seasons.values.firstOrNull()?.firstOrNull()?.video
 
-        LazyColumn(
-          modifier = Modifier
-            .fillMaxSize()
-            .padding(bottom = 24.dp),
-        ) {
-          // Backdrop Header
-          item {
-            Box(
-              modifier = Modifier
-                .fillMaxWidth()
-                .height(300.dp),
+        val detailTopBar: @Composable (Modifier) -> Unit = { modifier ->
+          Row(
+            modifier = modifier
+              .statusBarsPadding()
+              .fillMaxWidth()
+              .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            FilledTonalIconButton(
+              onClick = {
+                if (paneBack != null) {
+                  paneBack()
+                } else if (backstack.size > 1) {
+                  backstack.removeLastOrNull()
+                } else {
+                  (context as? android.app.Activity)?.finish()
+                }
+              },
+              colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+                contentColor = MaterialTheme.colorScheme.onSurface,
+              ),
+              modifier = Modifier.size(42.dp),
             ) {
-              StreamingImage(
-                url = backdropUrl,
-                fallbackVideo = fallbackVideo,
-                isSeries = true,
-                contentScale = ContentScale.Crop,
-                maxDimensionPx = context.resources.displayMetrics.widthPixels,
-                modifier = Modifier.fillMaxSize(),
+              Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "Back",
               )
+            }
 
-              // Gradient Scrim: in Glass theme, vignettes are replaced with clear liquid glass
-              val isGlass = LocalGlass.current
-              Box(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .background(
-                    if (isGlass) {
-                      Brush.verticalGradient(
-                        0.0f to Color.Transparent,
-                        0.65f to Color.Transparent,
-                        0.90f to MaterialTheme.colorScheme.background.copy(alpha = 0.50f),
-                        1.0f to MaterialTheme.colorScheme.background,
-                      )
-                    } else {
-                      Brush.verticalGradient(
-                        0.0f to Color.Black.copy(alpha = 0.35f),
-                        0.5f to Color.Black.copy(alpha = 0.40f),
-                        0.85f to MaterialTheme.colorScheme.background.copy(alpha = 0.90f),
-                        1.0f to MaterialTheme.colorScheme.background,
-                      )
-                    }
-                  )
-              )
-
-              // Back Button
-              IconButton(
-                onClick = {
-                  if (paneBack != null) {
-                    paneBack()
-                  } else if (backstack.size > 1) {
-                    backstack.removeLastOrNull()
-                  } else {
-                    (context as? android.app.Activity)?.finish()
-                  }
-                },
-                modifier = Modifier
-                  .padding(top = 40.dp, start = 12.dp)
-                  .size(40.dp)
-                  .clip(CircleShape)
-                  .background(Color.Black.copy(alpha = 0.5f)),
+            Box {
+              FilledTonalIconButton(
+                onClick = { menuExpanded = true },
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                  containerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f),
+                  contentColor = MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.size(42.dp),
               ) {
                 Icon(
-                  Icons.AutoMirrored.Filled.ArrowBack,
-                  contentDescription = "Back",
-                  tint = Color.White,
+                  Icons.Filled.MoreVert,
+                  contentDescription = stringResource(R.string.more_options),
                 )
               }
 
-              Row(
-                modifier = Modifier
-                  .align(Alignment.TopEnd)
-                  .padding(top = 40.dp, end = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+              DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                containerColor = glassMenuContainerColor(MenuDefaults.containerColor),
               ) {
+                DropdownMenuItem(
+                  text = { Text(stringResource(if (showDetailPoster) R.string.hide_poster else R.string.show_poster)) },
+                  trailingIcon = {
+                    Icon(
+                      if (showDetailPoster) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                      contentDescription = null,
+                    )
+                  },
+                  onClick = {
+                    menuExpanded = false
+                    appearancePreferences.showDetailPoster.set(!showDetailPoster)
+                  },
+                )
                 if (!isCustomSeries) {
-                  IconButton(
+                  DropdownMenuItem(
+                    text = { Text(stringResource(R.string.fix_match)) },
+                    trailingIcon = {
+                      Icon(Icons.Filled.Refresh, contentDescription = null)
+                    },
                     onClick = {
+                      menuExpanded = false
                       showMatchPicker = true
                     },
-                    modifier = Modifier
-                      .size(40.dp)
-                      .clip(CircleShape)
-                      .background(Color.Black.copy(alpha = 0.5f)),
-                  ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Fix match from search", tint = Color.White)
-                  }
+                  )
                 }
-                IconButton(
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      stringResource(if (isCustomSeries) R.string.edit_series else R.string.metadata_edit_title)
+                    )
+                  },
+                  trailingIcon = {
+                    Icon(Icons.Filled.Edit, contentDescription = null)
+                  },
                   onClick = {
+                    menuExpanded = false
                     if (isCustomSeries && customSeriesId != null) {
                       backstack.add(CustomSeriesBuilderScreen(seriesId = customSeriesId))
                     } else {
                       showEditMetadataSheet = true
                     }
                   },
-                  modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.5f)),
-                ) {
-                  Icon(
-                    Icons.Filled.Edit,
-                    contentDescription = stringResource(if (isCustomSeries) R.string.edit_series else R.string.metadata_edit_title),
-                    tint = Color.White,
-                  )
-                }
-                IconButton(
-                  onClick = { markShowAsOpen = true },
-                  modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.5f)),
-                ) {
-                  Icon(Icons.Filled.CheckCircle, contentDescription = "Mark as", tint = Color.White)
-                }
-                IconButton(
+                )
+                DropdownMenuItem(
+                  text = { Text(stringResource(R.string.mark_as_action)) },
+                  trailingIcon = {
+                    Icon(Icons.Filled.CheckCircle, contentDescription = null)
+                  },
                   onClick = {
+                    menuExpanded = false
+                    markShowAsOpen = true
+                  },
+                )
+                DropdownMenuItem(
+                  text = {
+                    Text(
+                      stringResource(if (isCustomSeries) R.string.delete_series_action else R.string.delete),
+                      color = MaterialTheme.colorScheme.error,
+                    )
+                  },
+                  trailingIcon = {
+                    Icon(
+                      Icons.Filled.Delete,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.error,
+                    )
+                  },
+                  onClick = {
+                    menuExpanded = false
                     if (isCustomSeries) {
                       showDeleteCustomSeriesDialog = true
                     } else {
                       pendingDeletion = currentSeries.title to currentSeries.seasons.values.flatten().map { it.video }
                     }
                   },
-                  modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.5f)),
-                ) {
-                  Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = if (isCustomSeries) stringResource(R.string.delete_series_action) else "Delete TV show",
-                    tint = Color.White,
-                  )
-                }
+                )
               }
+            }
+          }
+        }
+
+        val episodeGridConfiguration = LocalConfiguration.current
+        val episodeGridIsLandscape = episodeGridConfiguration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val episodeGridIsTablet = episodeGridConfiguration.smallestScreenWidthDp >= 600
+        val episodeGridColumns = when {
+          episodeGridIsTablet -> if (episodeGridIsLandscape) 4 else 3
+          episodeGridIsLandscape -> 3
+          else -> 2
+        }
+
+        LazyColumn(
+          modifier = Modifier
+            .fillMaxSize()
+            .padding(bottom = 24.dp),
+        ) {
+          if (showDetailPoster) {
+            // Backdrop Header
+            item {
+              val configuration = LocalConfiguration.current
+              val isTv = app.aryan447.mpvium.ui.utils.LocalIsTv.current
+              val isTablet = configuration.smallestScreenWidthDp >= 600
+              val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+              val headerHeight = when {
+                isTv -> 250.dp
+                isTablet && isLandscape -> 240.dp
+                isTablet -> 280.dp
+                else -> 320.dp
+              }
+
+              Box(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .height(headerHeight),
+              ) {
+                StreamingImage(
+                  url = backdropUrl,
+                  fallbackVideo = fallbackVideo,
+                  isSeries = true,
+                  contentScale = ContentScale.Crop,
+                  maxDimensionPx = maxOf(context.resources.displayMetrics.widthPixels, context.resources.displayMetrics.heightPixels),
+                  modifier = Modifier.fillMaxSize(),
+                )
+
+                // Natural edge blend at the bottom edge only: top ~65-70% is 100% transparent so the poster stays vibrant
+                val isGlass = LocalGlass.current
+                Box(
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                      if (isGlass) {
+                        Brush.verticalGradient(
+                          0.0f to Color.Transparent,
+                          0.70f to Color.Transparent,
+                          1.0f to MaterialTheme.colorScheme.background.copy(alpha = 0.40f),
+                        )
+                      } else {
+                        Brush.verticalGradient(
+                          0.0f to Color.Transparent,
+                          0.65f to Color.Transparent,
+                          0.88f to MaterialTheme.colorScheme.background.copy(alpha = 0.70f),
+                          1.0f to MaterialTheme.colorScheme.background,
+                        )
+                      }
+                    )
+                )
+
+                detailTopBar(Modifier.align(Alignment.TopCenter))
+              }
+            }
+          } else {
+            item {
+              detailTopBar(Modifier)
             }
           }
 
@@ -425,86 +521,118 @@ data class SeriesDetailScreen(
             Column(
               modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             ) {
+              if (!showDetailPoster) {
+                // Title shown right below the back button instead of the poster
+                Text(
+                  text = currentSeries.title,
+                  style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                  ),
+                  color = MaterialTheme.colorScheme.onBackground,
+                  modifier = Modifier.padding(bottom = 12.dp),
+                )
+              }
+
               // Badges Row
               Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                if (currentSeries.rating != null && currentSeries.rating > 0f) {
-                  Surface(
-                    color = Color(0xFFE5A00D).copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(6.dp),
-                  ) {
-                    Row(
-                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                      verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                      Icon(
-                        Icons.Filled.Star,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(12.dp),
-                      )
-                      Spacer(modifier = Modifier.width(3.dp))
-                      Text(
-                        text = String.format(java.util.Locale.US, "%.1f", currentSeries.rating),
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = Color.Black,
-                      )
-                    }
-                  }
-                }
-
                 Surface(
-                  color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                  shape = RoundedCornerShape(6.dp),
+                  color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                  shape = RoundedCornerShape(8.dp),
                 ) {
                   Text(
                     text = "${currentSeries.seasonCount} Seasons • ${currentSeries.totalEpisodes} Episodes",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                   )
                 }
 
                 if (!currentSeries.year.isNullOrBlank()) {
                   Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    shape = RoundedCornerShape(6.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(8.dp),
                   ) {
                     Text(
                       text = currentSeries.year,
-                      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                      modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onSurface,
+                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                   }
                 }
               }
 
-              Spacer(modifier = Modifier.height(10.dp))
-
-              // Title
-              Text(
-                text = currentSeries.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                  fontWeight = FontWeight.ExtraBold,
-                  letterSpacing = (-0.5).sp,
-                ),
-                color = MaterialTheme.colorScheme.onBackground,
-              )
-
-              // Synopsis / Overview
-              currentSeries.overview?.let { overview ->
-                Spacer(modifier = Modifier.height(6.dp))
+              if (showDetailPoster) {
+                // Title
                 Text(
-                  text = overview,
-                  style = MaterialTheme.typography.bodyMedium,
-                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  text = currentSeries.title,
+                  style = MaterialTheme.typography.headlineLarge.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.5).sp,
+                  ),
+                  color = MaterialTheme.colorScheme.onBackground,
+                  modifier = Modifier.padding(top = 12.dp),
                 )
               }
 
-              Spacer(modifier = Modifier.height(16.dp))
+              // Genres Row
+              if (currentSeries.genres.isNotEmpty()) {
+                LazyRow(
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                  modifier = Modifier.padding(top = 8.dp),
+                ) {
+                  items(currentSeries.genres) { genre ->
+                    SuggestionChip(
+                      onClick = {},
+                      label = {
+                        Text(
+                          text = genre,
+                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                        )
+                      },
+                      shape = RoundedCornerShape(8.dp),
+                      colors = SuggestionChipDefaults.suggestionChipColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                      ),
+                      border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    )
+                  }
+                }
+              }
+
+              // Synopsis / Overview with Expandable Text
+              currentSeries.overview?.takeIf { it.isNotBlank() }?.let { overview ->
+                var isExpanded by remember { mutableStateOf(false) }
+                Column(modifier = Modifier.padding(top = 10.dp)) {
+                  Text(
+                    text = overview,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 20.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.animateContentSize(),
+                  )
+                  if (overview.length > 140) {
+                    Text(
+                      text = if (isExpanded) "Show less" else "Read more",
+                      style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                      color = MaterialTheme.colorScheme.primary,
+                      modifier = Modifier
+                        .clickable { isExpanded = !isExpanded }
+                        .padding(top = 4.dp),
+                    )
+                  }
+                }
+              }
+
+              Spacer(modifier = Modifier.height(20.dp))
 
               // Big Play Button
               val playNext = currentSeries.nextEpisodeToWatch ?: currentSeries.seasons.values.firstOrNull()?.firstOrNull()
@@ -513,39 +641,58 @@ data class SeriesDetailScreen(
                   onClick = { MediaUtils.playFile(playNext.video, context, "series_detail_play") },
                   modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
-                    .glassSheen(RoundedCornerShape(12.dp), LocalGlass.current),
+                    .height(52.dp)
+                    .glassSheen(RoundedCornerShape(16.dp), LocalGlass.current),
                   colors = ButtonDefaults.buttonColors(
                     containerColor = glassButtonContainerColor(MaterialTheme.colorScheme.primary),
                     contentColor = glassButtonContentColor(MaterialTheme.colorScheme.onPrimary),
                   ),
-                  shape = RoundedCornerShape(12.dp),
+                  shape = RoundedCornerShape(16.dp),
+                  elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp, pressedElevation = 6.dp),
                   border = if (LocalGlass.current) {
                     BorderStroke(1.dp, glassRimColor(isSystemInDarkTheme()))
                   } else {
                     null
                   },
                 ) {
-                  Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                  Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(24.dp))
                   Spacer(modifier = Modifier.width(8.dp))
                   Text(
                     text = "Play ${playNext.formattedEpisodeTag}: ${playNext.displayTitle}",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
                 }
               }
 
-              Spacer(modifier = Modifier.height(20.dp))
+              Spacer(modifier = Modifier.height(24.dp))
 
-              // Season Selector Tabs
-              if (currentSeries.seasons.size > 1) {
+              // Season Selector Tabs & Layout Toggle
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
                 Text(
-                  text = "Seasons",
+                  text = if (currentSeries.seasons.size > 1) "Seasons" else "Episodes",
                   style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(bottom = 8.dp),
                 )
+                MediaLayoutToggle(
+                  mode = layoutEpisodes,
+                  onToggle = {
+                    val next = if (layoutEpisodes == MediaLayoutMode.GRID) {
+                      MediaLayoutMode.LIST
+                    } else {
+                      MediaLayoutMode.GRID
+                    }
+                    browserPreferences.layoutEpisodes.set(next)
+                  },
+                )
+              }
+              if (currentSeries.seasons.size > 1) {
                 LazyRow(
                   horizontalArrangement = Arrangement.spacedBy(8.dp),
                   modifier = Modifier.padding(bottom = 12.dp),
@@ -560,29 +707,53 @@ data class SeriesDetailScreen(
                         selectedContainerColor = MaterialTheme.colorScheme.primary,
                         selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
                       ),
-                      shape = RoundedCornerShape(20.dp),
+                      shape = RoundedCornerShape(12.dp),
                     )
                   }
                 }
-              } else {
-                Text(
-                  text = "Episodes",
-                  style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                  modifier = Modifier.padding(bottom = 8.dp),
-                )
               }
             }
           }
 
-          // Episodes List
-          items(episodesForSeason, key = { "ep_${it.video.id}_${it.seasonNumber}_${it.episodeNumber}" }) { episode ->
-            EpisodeItemCard(
-              episode = episode,
-              onClick = { MediaUtils.playFile(episode.video, context, "series_episode_click") },
-              onDelete = { pendingDeletion = episode.displayTitle to listOf(episode.video) },
-              onLongClick = { markAsEpisode = episode },
-              modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-            )
+          // Episodes List or Grid
+          if (layoutEpisodes == MediaLayoutMode.GRID) {
+            val gridColumns = episodeGridColumns
+            val episodeRows = episodesForSeason.chunked(gridColumns)
+            items(
+              items = episodeRows,
+              key = { row -> "ep_row_${row.first().video.id}_${row.size}" },
+            ) { rowEpisodes ->
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+              ) {
+                rowEpisodes.forEach { episode ->
+                  EpisodeGridCard(
+                    episode = episode,
+                    onClick = { MediaUtils.playFile(episode.video, context, "series_episode_click") },
+                    onLongClick = { markAsEpisode = episode },
+                    showRating = showPosterRatings,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+                repeat(gridColumns - rowEpisodes.size) {
+                  Spacer(modifier = Modifier.weight(1f))
+                }
+              }
+            }
+          } else {
+            items(episodesForSeason, key = { "ep_${it.video.id}_${it.seasonNumber}_${it.episodeNumber}" }) { episode ->
+              EpisodeItemCard(
+                episode = episode,
+                onClick = { MediaUtils.playFile(episode.video, context, "series_episode_click") },
+                onDelete = { pendingDeletion = episode.displayTitle to listOf(episode.video) },
+                onLongClick = { markAsEpisode = episode },
+                showRating = showPosterRatings,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+              )
+            }
           }
         }
       }
@@ -973,6 +1144,147 @@ private fun MatchOptionRow(
   }
 }
 
+@Composable
+private fun EpisodeThumbnail(
+  episode: LocalEpisode,
+  showRating: Boolean,
+  modifier: Modifier = Modifier,
+) {
+  Box(
+    modifier = modifier
+      .aspectRatio(16f / 9f)
+      .clip(RoundedCornerShape(10.dp))
+      .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+    contentAlignment = Alignment.Center,
+  ) {
+    StreamingImage(
+      url = episode.stillUrl,
+      fallbackVideo = episode.video,
+      isSeries = true,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.fillMaxSize(),
+    )
+
+    // Center Play Icon
+    Box(
+      modifier = Modifier
+        .size(30.dp)
+        .clip(CircleShape)
+        .background(Color.Black.copy(alpha = 0.50f)),
+      contentAlignment = Alignment.Center,
+    ) {
+      Icon(
+        Icons.Filled.PlayArrow,
+        contentDescription = null,
+        tint = Color.White,
+        modifier = Modifier.size(18.dp),
+      )
+    }
+
+    // Top-End badges: Rating and Watched
+    if ((showRating && episode.rating != null && episode.rating > 0f) || episode.isWatched) {
+      Row(
+        modifier = Modifier
+          .align(Alignment.TopEnd)
+          .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        if (showRating && episode.rating != null && episode.rating > 0f) {
+          Surface(
+            color = Color.Black.copy(alpha = 0.65f),
+            shape = RoundedCornerShape(4.dp),
+          ) {
+            Text(
+              text = String.format(java.util.Locale.US, "%.1f", episode.rating),
+              style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Medium,
+                fontSize = 9.sp,
+              ),
+              color = Color.White,
+              modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            )
+          }
+        }
+        if (episode.isWatched) {
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+          ) {
+            Icon(
+              Icons.Filled.CheckCircle,
+              contentDescription = "Watched",
+              tint = MaterialTheme.colorScheme.onPrimary,
+              modifier = Modifier.padding(2.dp),
+            )
+          }
+        }
+      }
+    }
+
+    // Progress bar at bottom of thumbnail
+    if (episode.progressPercentage > 0f && !episode.isWatched) {
+      LinearProgressIndicator(
+        progress = { episode.progressPercentage },
+        modifier = Modifier
+          .align(Alignment.BottomCenter)
+          .fillMaxWidth()
+          .height(3.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = Color.Black.copy(alpha = 0.45f),
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun EpisodeGridCard(
+  episode: LocalEpisode,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  onLongClick: (() -> Unit)? = null,
+  showRating: Boolean = false,
+) {
+  Card(
+    modifier = modifier
+      .clip(RoundedCornerShape(14.dp))
+      .combinedClickable(
+        onClick = onClick,
+        onLongClick = onLongClick,
+      ),
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    border = if (LocalGlass.current) BorderStroke(1.dp, glassRimColor(isSystemInDarkTheme())) else null,
+  ) {
+    Column(modifier = Modifier.padding(8.dp)) {
+      EpisodeThumbnail(
+        episode = episode,
+        showRating = showRating,
+        modifier = Modifier.fillMaxWidth(),
+      )
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "${episode.formattedEpisodeTag} • ${episode.displayTitle}",
+        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+      )
+      if (episode.video.durationFormatted.isNotBlank() && episode.video.durationFormatted != "0s") {
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+          text = episode.video.durationFormatted,
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+          maxLines = 1,
+        )
+      }
+    }
+  }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EpisodeItemCard(
@@ -981,17 +1293,19 @@ fun EpisodeItemCard(
   onDelete: () -> Unit,
   modifier: Modifier = Modifier,
   onLongClick: (() -> Unit)? = null,
+  showRating: Boolean = false,
 ) {
-  Surface(
+  Card(
     modifier = modifier
       .fillMaxWidth()
-      .clip(RoundedCornerShape(12.dp))
+      .clip(RoundedCornerShape(16.dp))
       .combinedClickable(
         onClick = onClick,
         onLongClick = onLongClick,
       ),
-    color = MaterialTheme.colorScheme.surfaceContainer,
-    shape = RoundedCornerShape(12.dp),
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    border = if (LocalGlass.current) BorderStroke(1.dp, glassRimColor(isSystemInDarkTheme())) else null,
   ) {
     Row(
       modifier = Modifier
@@ -999,57 +1313,11 @@ fun EpisodeItemCard(
         .padding(10.dp),
       verticalAlignment = Alignment.CenterVertically,
     ) {
-      // Episode Thumbnail
-      Box(
-        modifier = Modifier
-          .width(110.dp)
-          .aspectRatio(16f / 9f)
-          .clip(RoundedCornerShape(8.dp))
-          .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-        contentAlignment = Alignment.Center,
-      ) {
-        StreamingImage(
-          url = episode.stillUrl,
-          fallbackVideo = episode.video,
-          isSeries = true,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize(),
-        )
-
-        // Center Play Icon
-        Box(
-          modifier = Modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(Color.Black.copy(alpha = 0.55f)),
-          contentAlignment = Alignment.Center,
-        ) {
-          Icon(
-            Icons.Filled.PlayArrow,
-            contentDescription = null,
-            tint = Color.White,
-            modifier = Modifier.size(16.dp),
-          )
-        }
-
-        // Progress bar at bottom
-        if (episode.progressPercentage > 0f && !episode.isWatched) {
-          Box(
-            modifier = Modifier
-              .align(Alignment.BottomCenter)
-              .fillMaxWidth()
-              .height(3.dp)
-              .background(Color.Black.copy(alpha = 0.5f)),
-          ) {
-            Box(
-              modifier = Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(episode.progressPercentage)
-                .background(MaterialTheme.colorScheme.primary),
-            )
-          }
-        }
-      }
+      EpisodeThumbnail(
+        episode = episode,
+        showRating = showRating,
+        modifier = Modifier.width(120.dp),
+      )
 
       Spacer(modifier = Modifier.width(12.dp))
 
@@ -1076,7 +1344,7 @@ fun EpisodeItemCard(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        // Duration & Size chips
+        // Duration & Size
         Row(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1110,19 +1378,12 @@ fun EpisodeItemCard(
         }
       }
 
-      // Watched Checkmark indicator
-      if (episode.isWatched) {
-        Spacer(modifier = Modifier.width(8.dp))
-        Icon(
-          Icons.Filled.CheckCircle,
-          contentDescription = "Watched",
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(18.dp),
-        )
-      }
-
       IconButton(onClick = onDelete) {
-        Icon(Icons.Filled.Delete, contentDescription = "Delete episode")
+        Icon(
+          Icons.Filled.Delete,
+          contentDescription = "Delete episode",
+          tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+        )
       }
     }
   }
