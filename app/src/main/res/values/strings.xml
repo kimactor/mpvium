@@ -57,14 +57,10 @@
   <string name="home_movie_label">Movie</string>
   <string name="home_continue_watching">Continue Watching</string>
   <!-- Library -->
-  <string name="library_insights_title">Library Insights</string>
   <string name="library_insights_summary">Collection stats and watching habits</string>
-  <string name="library_history_title">Playback History</string>
   <string name="library_history_summary">Recently played videos and timestamps</string>
   <string name="library_playlists_summary">Custom playlists and M3U streams</string>
-  <string name="library_network_title">Network Streaming</string>
   <string name="library_network_summary">SMB, FTP, WebDAV connections and streams</string>
-  <string name="library_settings_title">Settings &amp; Preferences</string>
   <string name="library_settings_summary">Appearance, decoder, audio, gestures, and subtitles</string>
   <!-- Playlists -->
   <string name="playlist_chip_network">Network</string>
@@ -75,8 +71,6 @@
   <string name="pref_appearance_title">Appearance</string>
   <string name="pref_appearance_summary">Dark mode, Material You</string>
   <string name="pref_appearance_category_theme">Theme</string>
-  <string name="pref_language_title">App language</string>
-  <string name="pref_language_system">System</string>
   <string name="pref_language_english">English</string>
   <string name="pref_language_chinese">Simplified Chinese</string>
   <string name="pref_appearance_darkmode_system">System</string>
