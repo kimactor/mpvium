@@ -1,6 +1,7 @@
 package app.aryan447.mpvium.domain.jav
 
 import app.aryan447.mpvium.database.dao.JavDao
+import app.aryan447.mpvium.database.dao.JavPerformerDao
 import app.aryan447.mpvium.database.dao.LibraryIndexDao
 import app.aryan447.mpvium.database.dao.PlaybackStateDao
 import app.aryan447.mpvium.database.dao.WatchSessionDao
@@ -21,10 +22,15 @@ class JavLibraryRepository(
   private val playbackStateDao: PlaybackStateDao,
   private val watchSessionDao: WatchSessionDao,
   private val subtitleRepository: JavSubtitleRepository,
+  private val javPerformerDao: JavPerformerDao,
   private val json: Json,
 ) {
   suspend fun loadItems(): List<JavLibraryItem> = withContext(Dispatchers.IO) {
     val metadata = javDao.getAllItems().associateBy { it.code }
+    val identity = JavPerformerIndex(
+      performers = javPerformerDao.getAll(),
+      aliases = javPerformerDao.getAllAliases(),
+    )
     val index = libraryIndexDao.getAll().associateBy { it.path }
     val playback = playbackStateDao.getAllPlaybackStates().associateBy { it.mediaTitle }
     val summaries = watchSessionDao.summaries(PLAY_COUNT_THRESHOLD_MS).associateBy { it.mediaTitle }
@@ -38,6 +44,7 @@ class JavLibraryRepository(
           metadata = metadata[file.code],
           playbackState = playback[video.displayName] ?: playback[video.title],
           summary = summary,
+          identity = identity,
         )
       }
     val subtitleCodes = subtitleRepository.codesWithChineseSubtitles(items.map { it.code to it.video.path })
@@ -46,6 +53,10 @@ class JavLibraryRepository(
         if (subtitleCodes.contains(item.code)) item.copy(hasChineseSubtitle = true) else item
       }
       .sortedWith(compareBy({ it.title.lowercase() }, { it.code }))
+  }
+
+  suspend fun monthlyActivity(months: Int = 6): List<JavMonthActivity> = withContext(Dispatchers.IO) {
+    watchSessionDao.getAll().javMonthlyActivity(months)
   }
 
   suspend fun getItem(code: String): JavLibraryItem? = withContext(Dispatchers.IO) {
@@ -57,7 +68,11 @@ class JavLibraryRepository(
       ?: playbackStateDao.getVideoDataByTitle(video.title)
     val summary = watchSessionDao.summaries(PLAY_COUNT_THRESHOLD_MS)
       .firstOrNull { it.mediaTitle == video.displayName || it.mediaTitle == video.title }
-    file.toItem(video, metadata, playback, summary)
+    val identity = JavPerformerIndex(
+      performers = javPerformerDao.getAll(),
+      aliases = javPerformerDao.getAllAliases(),
+    )
+    file.toItem(video, metadata, playback, summary, identity)
       .copy(hasChineseSubtitle = subtitleRepository.hasChinese(code, video.path))
   }
 
@@ -66,17 +81,22 @@ class JavLibraryRepository(
     metadata: JavItemEntity?,
     playbackState: PlaybackStateEntity?,
     summary: WatchSummary?,
-  ): JavLibraryItem = JavLibraryItem(
-    file = this,
-    metadata = metadata,
-    video = video,
-    actresses = metadata?.let { it.decodeList(it.actressesJson) }.orEmpty(),
-    genres = metadata?.let { it.decodeList(it.genresJson) }.orEmpty(),
-    playbackState = playbackState,
-    playCount = summary?.playCount ?: 0,
-    totalWatchedMs = summary?.watchedMs ?: 0L,
-    lastWatchedAt = summary?.lastWatchedAt,
-  )
+    identity: JavPerformerIndex,
+  ): JavLibraryItem {
+    val actresses = metadata?.let { it.decodeList(it.actressesJson) }.orEmpty()
+    return JavLibraryItem(
+      file = this,
+      metadata = metadata,
+      video = video,
+      actresses = actresses,
+      performers = identity.resolveAll(actresses),
+      genres = metadata?.let { it.decodeList(it.genresJson) }.orEmpty(),
+      playbackState = playbackState,
+      playCount = summary?.playCount ?: 0,
+      totalWatchedMs = summary?.watchedMs ?: 0L,
+      lastWatchedAt = summary?.lastWatchedAt,
+    )
+  }
 
   private fun JavItemEntity.decodeList(value: String?): List<String> {
     if (value.isNullOrBlank()) return emptyList()

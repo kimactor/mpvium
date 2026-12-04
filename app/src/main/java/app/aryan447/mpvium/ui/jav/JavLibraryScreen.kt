@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -35,6 +38,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
@@ -339,6 +343,7 @@ object JavLibraryScreen : Screen {
               onSortChange = { sortOrdinal = it.ordinal },
               shownCount = filteredItems.size,
               totalCount = state.items.size,
+              onBrowse = { backstack.add(JavBrowseScreen) },
             )
           }
           state.error?.let { error ->
@@ -395,6 +400,7 @@ object JavLibraryScreen : Screen {
               onSortChange = { sortOrdinal = it.ordinal },
               shownCount = filteredItems.size,
               totalCount = state.items.size,
+              onBrowse = { backstack.add(JavBrowseScreen) },
             )
           }
           state.error?.let { error ->
@@ -459,6 +465,7 @@ private fun JavFilterControls(
   onSortChange: (JavLibrarySort) -> Unit,
   shownCount: Int,
   totalCount: Int,
+  onBrowse: () -> Unit,
 ) {
   val watchLabels = JavWatchFilter.entries.map { stringResource(it.labelRes) }
   val sortOptions = JavLibrarySort.entries.map { SortOption(it, stringResource(it.labelRes)) }
@@ -473,13 +480,28 @@ private fun JavFilterControls(
       onSortSelect = onSortChange,
       modifier = Modifier.padding(horizontal = 4.dp),
     )
-    LibraryResultCount(
-      shown = shownCount,
-      total = totalCount,
-      noun = stringResource(
-        if (totalCount == 1) R.string.jav_library_noun_video else R.string.jav_library_noun_videos,
-      ),
-    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      LibraryResultCount(
+        shown = shownCount,
+        total = totalCount,
+        noun = stringResource(
+          if (totalCount == 1) R.string.jav_library_noun_video else R.string.jav_library_noun_videos,
+        ),
+        modifier = Modifier.weight(1f),
+      )
+      TextButton(onClick = onBrowse) {
+        Icon(
+          Icons.Filled.Explore,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(4.dp))
+        Text(stringResource(R.string.jav_browse_title))
+      }
+    }
   }
 }
 
@@ -524,7 +546,7 @@ private fun JavInfoColumn(
   titleStyle: TextStyle,
   modifier: Modifier = Modifier,
 ) {
-  val actresses = item.actresses.joinToString(" / ")
+  val actresses = item.performerNames.ifEmpty { item.actresses }.joinToString(" / ")
   Column(
     modifier = modifier,
     verticalArrangement = Arrangement.spacedBy(4.dp),

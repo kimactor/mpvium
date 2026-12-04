@@ -73,6 +73,7 @@ private fun JavLibraryItem.matchesQuery(query: String): Boolean {
   if (code.lowercase().contains(query)) return true
   if (title.lowercase().contains(query)) return true
   if (actresses.any { it.lowercase().contains(query) }) return true
+  if (performers.any { it.name.lowercase().contains(query) }) return true
   if (genres.any { it.lowercase().contains(query) }) return true
   val meta = metadata ?: return false
   return listOf(meta.studio, meta.label, meta.series, meta.director)

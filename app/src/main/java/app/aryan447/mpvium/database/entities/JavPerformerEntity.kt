@@ -21,5 +21,7 @@ data class JavPerformerEntity(
   val profileUrl: String? = null,
   val source: String? = null,
   val sourceId: String? = null,
+  val description: String? = null,
+  val mergedIntoKey: String? = null,
   val updatedAt: Long = System.currentTimeMillis(),
 )

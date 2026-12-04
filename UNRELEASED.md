@@ -6,6 +6,12 @@
 
 ### Added
 
+- JAV performer profiles support aliases, descriptions, merging, unmerging, and portrait refresh.
+- JAV library has browse pages for studios, labels, series, directors, and genres.
+- JAV statistics show totals, top performers, top studios, top genres, and recent activity.
+
 ### Changed
 
 ### Fixed
+
+- One JAV performer scraped under several names no longer appears as separate people with split stats.

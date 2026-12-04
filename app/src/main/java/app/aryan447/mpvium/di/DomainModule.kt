@@ -50,7 +50,7 @@ val domainModule = module {
     single { JavDbPageSource(get(), get()) }
     single { DmmSource(get(), get(), get()) }
     single { JavMetadataRepository(get(), get(), get(), get(), get(), get(), get(), get(), get(), get()) }
-    single { JavLibraryRepository(get(), get(), get(), get(), get(), get()) }
+    single { JavLibraryRepository(get(), get(), get(), get(), get(), get(), get()) }
     single { JavPerformerRepository(get(), get(), get(), get()) }
     single { JavSubtitleRepository(androidContext()) }
     single { SubtitleCatSource(get()) }

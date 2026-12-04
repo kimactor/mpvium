@@ -61,8 +61,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.aryan447.mpvium.R
 import app.aryan447.mpvium.database.entities.JavItemEntity
+import app.aryan447.mpvium.domain.jav.JavEntityKind
 import app.aryan447.mpvium.domain.jav.JavLibraryItem
 import app.aryan447.mpvium.domain.jav.JavLibraryRepository
+import app.aryan447.mpvium.domain.jav.JavPerformerDisplay
+import app.aryan447.mpvium.domain.jav.JavPerformerIndex
 import app.aryan447.mpvium.domain.jav.JavMetadataRepository
 import app.aryan447.mpvium.domain.jav.JavSubtitleFile
 import app.aryan447.mpvium.domain.jav.JavSubtitleRepository
@@ -583,24 +586,27 @@ private fun JavFileInfoCard(item: JavLibraryItem) {
 private fun JavTagsCard(item: JavLibraryItem) {
   val backstack = LocalBackStack.current
   val actressLabel = stringResource(R.string.jav_library_actresses)
-  val groups = mutableListOf<Pair<String, List<String>>>()
-  if (item.actresses.isNotEmpty()) {
-    groups += stringResource(R.string.jav_library_actresses) to item.actresses
+  val performers = item.performers.ifEmpty {
+    item.actresses.map { JavPerformerDisplay(JavPerformerIndex.keyOf(it), it) }
+  }
+  val groups = mutableListOf<Triple<String, List<String>, JavEntityKind?>>()
+  if (performers.isNotEmpty()) {
+    groups += Triple(actressLabel, performers.map { it.name }, null)
   }
   item.metadata?.studio?.takeIf { it.isNotBlank() }?.let {
-    groups += stringResource(R.string.jav_library_studio) to listOf(it)
+    groups += Triple(stringResource(R.string.jav_library_studio), listOf(it), JavEntityKind.STUDIO)
   }
   item.metadata?.label?.takeIf { it.isNotBlank() }?.let {
-    groups += stringResource(R.string.jav_library_label) to listOf(it)
+    groups += Triple(stringResource(R.string.jav_library_label), listOf(it), JavEntityKind.LABEL)
   }
   item.metadata?.series?.takeIf { it.isNotBlank() }?.let {
-    groups += stringResource(R.string.jav_library_series) to listOf(it)
+    groups += Triple(stringResource(R.string.jav_library_series), listOf(it), JavEntityKind.SERIES)
   }
   item.metadata?.director?.takeIf { it.isNotBlank() }?.let {
-    groups += stringResource(R.string.jav_library_director) to listOf(it)
+    groups += Triple(stringResource(R.string.jav_library_director), listOf(it), JavEntityKind.DIRECTOR)
   }
   if (item.genres.isNotEmpty()) {
-    groups += stringResource(R.string.jav_library_genres) to item.genres
+    groups += Triple(stringResource(R.string.jav_library_genres), item.genres, JavEntityKind.GENRE)
   }
 
   PreferenceCard {
@@ -612,7 +618,7 @@ private fun JavTagsCard(item: JavLibraryItem) {
         text = stringResource(R.string.jav_library_tags),
         style = MaterialTheme.typography.titleSmall,
       )
-      groups.forEach { (label, values) ->
+      groups.forEach { (label, values, kind) ->
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Text(
             text = label,
@@ -624,10 +630,13 @@ private fun JavTagsCard(item: JavLibraryItem) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             values.forEach { value ->
-              val onClick: (() -> Unit)? = if (label == actressLabel) {
-                { backstack.add(JavPerformerScreen(value)) }
-              } else {
-                null
+              val onClick: (() -> Unit)? = when {
+                kind == null -> performers.firstOrNull { it.name == value }?.let { performer ->
+                  { backstack.add(JavPerformerScreen(performer.key, performer.name)) }
+                }
+                else -> kind.let { entityKind ->
+                  { backstack.add(JavEntityScreen(entityKind.name, value)) }
+                }
               }
               JavTagChip(text = value, onClick = onClick)
             }
