@@ -2,6 +2,9 @@ package app.aryan447.mpvium
 
 import android.app.Application
 import android.content.Context
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+import androidx.preference.PreferenceManager
 import app.aryan447.mpvium.database.repository.VideoMetadataCacheRepository
 import app.aryan447.mpvium.di.DatabaseModule
 import app.aryan447.mpvium.di.FileManagerModule
@@ -32,6 +35,8 @@ class App : Application() {
   override fun onCreate() {
     super.onCreate()
 
+    migrateLegacyLanguage()
+
     // Initialize Koin
     startKoin {
       androidContext(this@App)
@@ -60,6 +65,23 @@ class App : Application() {
         triggerMediaScanOnLaunch()
       }
     }
+  }
+
+  /**
+   * Moves the pre-1.6 three-choice language preference into AppCompat's
+   * per-app locale storage, then removes the old key so it cannot override
+   * the new 20-language picker.
+   */
+  private fun migrateLegacyLanguage() {
+    if (!AppCompatDelegate.getApplicationLocales().isEmpty) return
+    val prefs = PreferenceManager.getDefaultSharedPreferences(this)
+    val stored = prefs.getString("app_language", null) ?: return
+    val language = runCatching {
+      app.aryan447.mpvium.preferences.AppLanguage.valueOf(stored)
+    }.getOrNull() ?: return
+    val tag = language.tag ?: return
+    AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+    prefs.edit().remove("app_language").apply()
   }
 
   /**

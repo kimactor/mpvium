@@ -17,15 +17,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.net.URLEncoder
 import java.nio.file.Files
@@ -74,9 +70,53 @@ class StreamingMetadataRepository(
 ) {
   companion object {
     private const val TAG = "StreamingMetadataRepo"
-    private const val TMDB_IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
-    private const val TMDB_IMAGE_BASE_W780 = "https://image.tmdb.org/t/p/w780"
-    private const val TMDB_IMAGE_BASE_W1280 = "https://image.tmdb.org/t/p/w1280"
+    const val TMDB_IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
+    const val TMDB_IMAGE_BASE_W780 = "https://image.tmdb.org/t/p/w780"
+    const val TMDB_IMAGE_BASE_W1280 = "https://image.tmdb.org/t/p/w1280"
+    const val TMDB_IMAGE_BASE_ORIGINAL = "https://image.tmdb.org/t/p/original"
+
+    private val tmdbImagePattern = Regex("""^https?://image\.tmdb\.org/t/p/[^/]+/(.+)$""", RegexOption.IGNORE_CASE)
+    private val metahubImagePattern = Regex("""^https?://images\.metahub\.space/(poster|background)/[^/]+/(.+)$""", RegexOption.IGNORE_CASE)
+
+    fun formatImageUrl(pathOrUrl: String, baseUrl: String, isTablet: Boolean = false): String {
+      val trimmed = pathOrUrl.trim()
+      if (trimmed.isBlank()) return trimmed
+
+      // Upgrade TMDb URLs (e.g. w185 posters or w500 backdrops from Wyzie search) to target resolution
+      val tmdbMatch = tmdbImagePattern.matchEntire(trimmed)
+      if (tmdbMatch != null) {
+        val imagePath = tmdbMatch.groupValues[1].removePrefix("/")
+        return "$baseUrl/$imagePath"
+      }
+
+      // Upgrade Cinemeta / Metahub URLs (small/medium to large)
+      val metahubMatch = metahubImagePattern.matchEntire(trimmed)
+      if (metahubMatch != null) {
+        val type = metahubMatch.groupValues[1]
+        val rest = metahubMatch.groupValues[2].removePrefix("/")
+        val size = if (type.equals("poster", ignoreCase = true)) {
+          "large"
+        } else {
+          if (isTablet) "large" else "medium"
+        }
+        return "https://images.metahub.space/$type/$size/$rest"
+      }
+
+      if (trimmed.startsWith("http://", ignoreCase = true) ||
+        trimmed.startsWith("https://", ignoreCase = true) ||
+        trimmed.startsWith("file://", ignoreCase = true) ||
+        trimmed.startsWith("content://", ignoreCase = true) ||
+        trimmed.startsWith("/data") ||
+        trimmed.startsWith("/storage") ||
+        trimmed.startsWith("/sdcard") ||
+        trimmed.startsWith("/mnt")
+      ) {
+        return trimmed
+      }
+
+      val cleanPath = if (trimmed.startsWith("/")) trimmed else "/$trimmed"
+      return "$baseUrl$cleanPath"
+    }
     // v3 re-resolves automatic matches with the stricter title/year matcher.
     // v2 entries could permanently pin a wrong poster because cache entries
     // have no TTL, so only user-picked matches are migrated.
@@ -110,18 +150,23 @@ class StreamingMetadataRepository(
     }
   }
 
-  // Phone-sized artwork (w500 posters, w780 backdrops) upscales ~2.4x on a
-  // landscape tablet hero and looks blurry, so tablets fetch one size up.
+  // Posters: w780 (780x1170) is crisp across both modern phones (where 2-column cards
+  // are ~540px wide and detail heroes span full width) and tablets (3-6 columns), while
+  // keeping download payload light (~270KB).
+  //
+  // Backdrops: on tablets (1920-2960px wide landscape displays), TMDb original backdrops
+  // provide crystal clear native resolution without blur. On phones, w1280 is sharp and light (~170KB).
   // Episode stills stay w500: they render at ~110dp everywhere.
-  private val isTablet: Boolean =
-    context.resources.configuration.smallestScreenWidthDp >= 600
-  private val posterBase: String =
-    if (isTablet) TMDB_IMAGE_BASE_W780 else TMDB_IMAGE_BASE_W500
-  private val backdropBase: String =
-    if (isTablet) TMDB_IMAGE_BASE_W1280 else TMDB_IMAGE_BASE_W780
+  internal val isTablet: Boolean
+    get() = context.resources.configuration.smallestScreenWidthDp >= 600
+  internal val posterBase: String
+    get() = TMDB_IMAGE_BASE_W780
+  internal val backdropBase: String
+    get() = if (isTablet) TMDB_IMAGE_BASE_ORIGINAL else TMDB_IMAGE_BASE_W1280
 
   private val cacheFile = File(context.filesDir, CACHE_FILE_NAME)
   private val memoryCache = ConcurrentHashMap<String, CachedMediaMetadata>()
+  private val attemptedRatingBackfills = ConcurrentHashMap.newKeySet<String>()
   private val cacheMutex = Mutex()
   private val persistMutex = Mutex()
   private var isCacheLoaded = false
@@ -154,8 +199,24 @@ class StreamingMetadataRepository(
                 runCatching { cacheFile.delete() }
                 emptyMap()
               }
-              memoryCache.putAll(map)
-              Log.d(TAG, "Loaded ${memoryCache.size} metadata entries from disk cache")
+              var upgradedAny = false
+              val targetPosterBase = posterBase
+              val targetBackdropBase = backdropBase
+              val sanitized = map.mapValues { (_, metadata) ->
+                val upgradedPoster = metadata.posterUrl?.let { formatImageUrl(it, targetPosterBase) }
+                val upgradedBackdrop = metadata.backdropUrl?.let { formatImageUrl(it, targetBackdropBase) }
+                if (upgradedPoster != metadata.posterUrl || upgradedBackdrop != metadata.backdropUrl) {
+                  upgradedAny = true
+                  metadata.copy(posterUrl = upgradedPoster, backdropUrl = upgradedBackdrop)
+                } else {
+                  metadata
+                }
+              }
+              memoryCache.putAll(sanitized)
+              if (upgradedAny) {
+                runCatching { writeCacheAtomically(json.encodeToString(sanitized)) }
+              }
+              Log.d(TAG, "Loaded ${memoryCache.size} metadata entries from disk cache (upgraded=$upgradedAny)")
             }
           }
         } catch (e: Exception) {
@@ -271,7 +332,11 @@ class StreamingMetadataRepository(
       // open). Only forceRefresh, a manual match pick, or deletion evicts.
 
       if (cached != null && preferred == null && !forceRefresh) {
-        return@withContext applyMetadataToSeries(series, cached)
+        val needsRatingBackfill = cached.tmdbId != null &&
+          (cached.rating == null || (series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty())) &&
+          attemptedRatingBackfills.add(cacheKey)
+        val resolved = if (needsRatingBackfill) backfillSeriesRatings(series, cacheKey, cached) else cached
+        return@withContext applyMetadataToSeries(series, resolved)
       }
 
       // Fetch from TMDb / Wyzie
@@ -295,7 +360,7 @@ class StreamingMetadataRepository(
         var backdrop = match.backdrop?.let { formatImageUrl(it, backdropBase) }
         var overview = match.overview
         var year = match.releaseYear ?: series.year
-        var rating: Float? = if (manualOverride) null else extractRatingFromTmdb(match.id, isTv = true)
+        var rating: Float? = wyzieRepository.getTmdbRating(match.id, isTv = true) ?: match.voteAverage?.takeIf { it > 0f }
 
         // Try getting full TV show details
         val showDetails = runCatching { wyzieRepository.getTvShowDetails(match.id).getOrNull() }.getOrNull()
@@ -324,6 +389,10 @@ class StreamingMetadataRepository(
               ep.overview?.takeIf { it.isNotBlank() }?.let {
                 episodeOverviews[epKeyStandard] = it
                 episodeOverviews[epKeyPadded] = it
+              }
+              ep.vote_average?.takeIf { it > 0f }?.let {
+                episodeRatings[epKeyStandard] = it
+                episodeRatings[epKeyPadded] = it
               }
             }
           }
@@ -552,7 +621,11 @@ class StreamingMetadataRepository(
       // open). Only forceRefresh, a manual match pick, or deletion evicts.
 
       if (cached != null && preferred == null && !forceRefresh) {
-        return@withContext applyMetadataToMovie(movie, cached)
+        val needsRatingBackfill = cached.tmdbId != null &&
+          cached.rating == null &&
+          attemptedRatingBackfills.add(cacheKey)
+        val resolved = if (needsRatingBackfill) backfillMovieRating(cacheKey, cached) else cached
+        return@withContext applyMetadataToMovie(movie, resolved)
       }
 
       try {
@@ -578,7 +651,8 @@ class StreamingMetadataRepository(
             ?: match.releaseYear
             ?: rawMovieYear
           val rating = details?.rating
-            ?: if (manualOverride) null else extractRatingFromTmdb(match.id, isTv = false)
+            ?: if (manualOverride) null else wyzieRepository.getTmdbRating(match.id, isTv = false)
+            ?: match.voteAverage?.takeIf { it > 0f }
           val collection = details?.collection
 
           val cachedMetadata = CachedMediaMetadata(
@@ -840,28 +914,56 @@ class StreamingMetadataRepository(
     )
   }
 
-  private fun extractRatingFromTmdb(id: Int, isTv: Boolean): Float? {
-    return try {
-      val type = if (isTv) "tv" else "movie"
-      val url = "https://sub.wyzie.ru/api/tmdb/$type/$id"
-      val request = Request.Builder().url(url).build()
-      client.newCall(request).execute().use { response ->
-        if (!response.isSuccessful) return null
-        val body = response.body.string()
-        val jsonElement = json.decodeFromString<JsonObject>(body)
-        jsonElement["vote_average"]?.jsonPrimitive?.floatOrNull
-          ?: jsonElement["rating"]?.jsonPrimitive?.floatOrNull
+  private suspend fun backfillSeriesRatings(
+    series: LocalSeries,
+    cacheKey: String,
+    cached: CachedMediaMetadata,
+  ): CachedMediaMetadata {
+    val tmdbId = cached.tmdbId ?: return cached
+    val newRating = cached.rating ?: wyzieRepository.getTmdbRating(tmdbId, isTv = true)
+    val newEpisodeRatings = if (series.seasons.isNotEmpty() && cached.episodeRatings.isEmpty()) {
+      val fetched = mutableMapOf<String, Float>()
+      series.seasons.keys.forEach { seasonNum ->
+        runCatching {
+          val episodes = wyzieRepository.getSeasonEpisodes(tmdbId, seasonNum).getOrNull() ?: emptyList()
+          episodes.forEach { ep ->
+            ep.vote_average?.takeIf { it > 0f }?.let { score ->
+              fetched["S${seasonNum}E${ep.episode_number}"] = score
+              fetched["S${seasonNum.toString().padStart(2, '0')}E${ep.episode_number.toString().padStart(2, '0')}"] = score
+            }
+          }
+        }
       }
-    } catch (e: Exception) {
-      null
+      fetched
+    } else {
+      cached.episodeRatings
     }
+
+    if (newRating == cached.rating && newEpisodeRatings == cached.episodeRatings) {
+      return cached
+    }
+
+    val updated = cached.copy(
+      rating = newRating,
+      episodeRatings = newEpisodeRatings,
+    )
+    memoryCache[cacheKey] = updated
+    persistCache()
+    return updated
   }
 
-  private fun formatImageUrl(pathOrUrl: String, baseUrl: String): String {
-    if (pathOrUrl.startsWith("http://", ignoreCase = true) || pathOrUrl.startsWith("https://", ignoreCase = true)) {
-      return pathOrUrl
-    }
-    val cleanPath = if (pathOrUrl.startsWith("/")) pathOrUrl else "/$pathOrUrl"
-    return "$baseUrl$cleanPath"
+  private suspend fun backfillMovieRating(
+    cacheKey: String,
+    cached: CachedMediaMetadata,
+  ): CachedMediaMetadata {
+    val tmdbId = cached.tmdbId ?: return cached
+    val newRating = wyzieRepository.getTmdbRating(tmdbId, isTv = false) ?: return cached
+    val updated = cached.copy(rating = newRating)
+    memoryCache[cacheKey] = updated
+    persistCache()
+    return updated
   }
+
+  internal fun formatImageUrl(pathOrUrl: String, baseUrl: String): String =
+    Companion.formatImageUrl(pathOrUrl, baseUrl, isTablet)
 }

@@ -18,9 +18,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.tappableElement
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -52,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.aryan447.mpvium.R
 import app.aryan447.mpvium.domain.audio.AudioRepository
@@ -69,6 +75,7 @@ import app.aryan447.mpvium.ui.theme.glassChrome
 import app.aryan447.mpvium.ui.theme.glassHazeStyle
 import app.aryan447.mpvium.ui.theme.glassShortNavigationBarItemColors
 import app.aryan447.mpvium.ui.theme.glassNavigationRailItemColors
+import app.aryan447.mpvium.ui.utils.tvFocusHighlight
 import app.aryan447.mpvium.ui.theme.glassRimBrush
 import app.aryan447.mpvium.ui.theme.glassRimColor
 import app.aryan447.mpvium.ui.theme.rememberGlassHazeState
@@ -158,10 +165,10 @@ object MainScreen : Screen {
   ) {
     navItems.forEach { tab ->
       ShortNavigationBarItem(
-        icon = { Icon(tab.icon, contentDescription = tab.label) },
+        icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
         label = if (showLabels) ({
           Text(
-            text = tab.label,
+            text = stringResource(tab.labelRes),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
           )
@@ -283,6 +290,7 @@ object MainScreen : Screen {
     // Adaptive navigation: rail on tablets / wide screens, bar on phones.
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
       val isWide = maxWidth >= 600.dp
+      val tappableBottomPadding = WindowInsets.tappableElement.asPaddingValues().calculateBottomPadding()
 
       Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -307,10 +315,12 @@ object MainScreen : Screen {
                 // with real content padding, so edge items and their
                 // indicator pills never collide with the curved corners.
                 // Window insets are disabled on the bar itself; the outer
-                // padding clears the gesture navigation area instead.
+                // padding clears the gesture navigation area, while
+                // tappable element insets keep it safely above 3-button navigation.
                 Box(
                   modifier = Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom))
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 16.dp),
                   contentAlignment = Alignment.Center,
@@ -370,7 +380,7 @@ object MainScreen : Screen {
                       enabled = isGlass,
                     ),
                   containerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
-                  windowInsets = WindowInsets(0, 0, 0, 0),
+                  windowInsets = WindowInsets.tappableElement.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                   arrangement = ShortNavigationBarArrangement.EqualWeight,
                 ) {
                   BottomNavItems(
@@ -402,12 +412,14 @@ object MainScreen : Screen {
                 ),
                 containerColor = if (isGlass) Color.Transparent else MaterialTheme.colorScheme.surface,
               ) {
+                val isTv = app.aryan447.mpvium.ui.utils.LocalIsTv.current
                 navItems.forEach { tab ->
+                  val navInteraction = remember(tab) { androidx.compose.foundation.interaction.MutableInteractionSource() }
                   NavigationRailItem(
-                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                    icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
                     label = if (showBottomNavLabels) ({
                       Text(
-                        text = tab.label,
+                        text = stringResource(tab.labelRes),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                       )
@@ -415,6 +427,17 @@ object MainScreen : Screen {
                     alwaysShowLabel = showBottomNavLabels,
                     selected = selectedTabId == tab.canonicalIndex,
                     onClick = { selectTab(tab.canonicalIndex) },
+                    interactionSource = navInteraction,
+                    modifier = if (isTv) {
+                      Modifier.tvFocusHighlight(
+                        shape = RoundedCornerShape(16.dp),
+                        interactionSource = navInteraction,
+                        scale = 1.06f,
+                        borderWidth = 2.5.dp,
+                      )
+                    } else {
+                      Modifier
+                    },
                     colors = glassNavigationRailItemColors(),
                   )
                 }
@@ -422,7 +445,7 @@ object MainScreen : Screen {
             }
           }
           Box(modifier = Modifier.fillMaxSize().weight(1f).glassBackdrop(state = glassHaze, enabled = isGlass)) {
-            val fabBottomPadding = if (isWide) 24.dp else 80.dp
+            val fabBottomPadding = if (isWide) 24.dp else 80.dp + tappableBottomPadding
 
         AnimatedContent(
           targetState = selectedTabId,
@@ -484,6 +507,7 @@ internal fun MainBottomBarPreviewLayout(
     Box(
       modifier = Modifier
         .fillMaxWidth()
+        .windowInsetsPadding(WindowInsets.tappableElement.only(WindowInsetsSides.Bottom))
         .padding(horizontal = 16.dp)
         .padding(bottom = 16.dp),
       contentAlignment = Alignment.Center,
@@ -503,10 +527,10 @@ internal fun MainBottomBarPreviewLayout(
         ) {
           navItems.forEach { tab ->
             ShortNavigationBarItem(
-              icon = { Icon(tab.icon, contentDescription = tab.label) },
+              icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
               label = if (showLabels) ({
                 Text(
-                  text = tab.label,
+                  text = stringResource(tab.labelRes),
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                 )
@@ -529,15 +553,15 @@ internal fun MainBottomBarPreviewLayout(
         )
       ),
       containerColor = MaterialTheme.colorScheme.surfaceContainer,
-      windowInsets = WindowInsets(0, 0, 0, 0),
+      windowInsets = WindowInsets.tappableElement.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
       arrangement = ShortNavigationBarArrangement.EqualWeight,
     ) {
       navItems.forEach { tab ->
         ShortNavigationBarItem(
-          icon = { Icon(tab.icon, contentDescription = tab.label) },
+          icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
           label = if (showLabels) ({
             Text(
-              text = tab.label,
+              text = stringResource(tab.labelRes),
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )

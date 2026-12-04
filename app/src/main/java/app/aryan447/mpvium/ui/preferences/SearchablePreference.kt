@@ -2,9 +2,6 @@ package app.aryan447.mpvium.ui.preferences
 
 import androidx.annotation.StringRes
 import app.aryan447.mpvium.R
-import app.aryan447.mpvium.ui.jav.JavSettingsScreen
-import app.aryan447.mpvium.ui.tmdb.CollectionsScreen
-import app.aryan447.mpvium.ui.tmdb.MetadataSettingsScreen
 import app.aryan447.mpvium.presentation.Screen
 
 /**
@@ -28,19 +25,21 @@ data class SearchablePreference(
 object SearchablePreferences {
     val allPreferences: List<SearchablePreference> by lazy {
         buildList {
+            // Top-level preferences
+            add(SearchablePreference(
+                key = "app.language",
+                titleRes = R.string.pref_language_title,
+                summaryRes = R.string.pref_language_summary,
+                keywords = listOf("language", "locale", "translation", "region", "system language", "english", "spanish", "french", "german", "portuguese", "italian", "russian", "ukrainian", "polish", "turkish", "arabic", "hindi", "indonesian", "vietnamese", "chinese", "japanese", "korean"),
+                category = "General",
+                screen = PreferencesScreen,
+            ))
             // Appearance preferences
             add(SearchablePreference(
                 key = "appearance.theme",
                 titleRes = R.string.pref_appearance_title,
                 summaryRes = R.string.pref_appearance_summary,
                 keywords = listOf("theme", "dark", "light", "amoled", "material you", "color", "appearance", "glass", "transparent", "blur", "cinema", "noir"),
-                category = "Appearance",
-                screen = AppearancePreferencesScreen,
-            ))
-            add(SearchablePreference(
-                key = "appearance.language",
-                titleRes = R.string.pref_language_title,
-                keywords = listOf("language", "english", "chinese", "locale", "??", "??"),
                 category = "Appearance",
                 screen = AppearancePreferencesScreen,
             ))
@@ -120,6 +119,22 @@ object SearchablePreferences {
                 titleRes = R.string.pref_appearance_show_network_thumbnails_title,
                 summaryRes = R.string.pref_appearance_show_network_thumbnails_summary,
                 keywords = listOf("network", "thumbnail", "stream", "preview", "images"),
+                category = "Appearance",
+                screen = AppearancePreferencesScreen,
+            ))
+            add(SearchablePreference(
+                key = "appearance.show_poster_ratings",
+                titleRes = R.string.pref_appearance_show_poster_ratings_title,
+                summaryRes = R.string.pref_appearance_show_poster_ratings_summary,
+                keywords = listOf("rating", "ratings", "poster", "tmdb", "star", "score", "shows", "movies", "titles"),
+                category = "Appearance",
+                screen = AppearancePreferencesScreen,
+            ))
+            add(SearchablePreference(
+                key = "appearance.show_speed_binge",
+                titleRes = R.string.pref_appearance_show_speed_binge_title,
+                summaryRes = R.string.pref_appearance_show_speed_binge_summary,
+                keywords = listOf("speed", "binge", "dial", "grid", "home", "last played", "resume", "shows", "movies"),
                 category = "Appearance",
                 screen = AppearancePreferencesScreen,
             ))
@@ -798,6 +813,13 @@ object SearchablePreferences {
                 screen = AdvancedPreferencesScreen,
             ))
             add(SearchablePreference(
+                key = "advanced.mpv_conf_ownership",
+                titleRes = R.string.pref_advanced_mpv_conf_ownership,
+                keywords = listOf("mpv", "conf", "ownership", "override", "own", "options", "renderer", "decoder", "shaders", "filters", "subtitles", "audio"),
+                category = "Advanced",
+                screen = AdvancedPreferencesScreen,
+            ))
+            add(SearchablePreference(
                 key = "advanced.enable_recently_played",
                 titleRes = R.string.pref_advanced_enable_recently_played_title,
                 summaryRes = R.string.pref_advanced_enable_recently_played_summary,
@@ -866,66 +888,6 @@ object SearchablePreferences {
                 keywords = listOf("custom", "lua", "buttons", "scripts", "commands", "mpv", "script-binding", "overlay"),
                 category = "Advanced",
                 screen = CustomButtonsScreen,
-            ))
-
-            // JAV library
-            add(SearchablePreference(
-                key = "jav.library",
-                titleRes = R.string.jav_library_title,
-                summaryRes = R.string.jav_library_subtitle,
-                keywords = listOf("jav", "adult", "code", "metadata", "cover", "javbus", "scrape"),
-                category = "Library",
-                screen = JavSettingsScreen,
-            ))
-            add(SearchablePreference(
-                key = "jav.enable",
-                titleRes = R.string.jav_library_enable_title,
-                summaryRes = R.string.jav_library_enable_summary,
-                keywords = listOf("jav", "enable", "library", "codes", "scan"),
-                category = "Library",
-                screen = JavSettingsScreen,
-            ))
-            add(SearchablePreference(
-                key = "jav.cookie",
-                titleRes = R.string.jav_library_cookie_title,
-                summaryRes = R.string.jav_library_cookie_summary,
-                keywords = listOf("javbus", "cookie", "age", "login", "auth"),
-                category = "Library",
-                screen = JavSettingsScreen,
-            ))
-            add(SearchablePreference(
-                key = "jav.javdb",
-                titleRes = R.string.jav_library_javdb_title,
-                summaryRes = R.string.jav_library_javdb_summary,
-                keywords = listOf("javdb", "fallback", "metadata", "api", "source"),
-                category = "Library",
-                screen = JavSettingsScreen,
-            ))
-            add(SearchablePreference(
-                key = "jav.proxy",
-                titleRes = R.string.jav_library_proxy_type_title,
-                summaryRes = R.string.jav_library_proxy_summary,
-                keywords = listOf("jav", "proxy", "http", "socks", "network", "user agent"),
-                category = "Library",
-                screen = JavSettingsScreen,
-            ))
-
-            // Metadata and collections
-            add(SearchablePreference(
-                key = "metadata.tmdb_key",
-                titleRes = R.string.metadata_tmdb_key_title,
-                summaryRes = R.string.metadata_tmdb_key_summary,
-                keywords = listOf("tmdb", "metadata", "api", "key", "cast", "collection"),
-                category = "Metadata",
-                screen = MetadataSettingsScreen,
-            ))
-            add(SearchablePreference(
-                key = "metadata.collections",
-                titleRes = R.string.collections_title,
-                summaryRes = R.string.collections_subtitle,
-                keywords = listOf("collection", "franchise", "series", "movies", "tmdb", "missing"),
-                category = "Metadata",
-                screen = CollectionsScreen,
             ))
 
             // About

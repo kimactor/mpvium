@@ -54,14 +54,17 @@ class AppearancePreferences(
   val showUnplayedOldVideoLabel = preferenceStore.getBoolean("show_unplayed_old_video_label", true)
   val unplayedOldVideoDays = preferenceStore.getInt("unplayed_old_video_days", 7)
   val showNetworkThumbnails = preferenceStore.getBoolean("show_network_thumbnails", false)
-  val showFeaturedHero = preferenceStore.getBoolean("show_featured_hero", true)
+  val showDetailPoster = preferenceStore.getBoolean("show_detail_poster", true)
+  val showPosterRatings = preferenceStore.getBoolean("show_poster_ratings", false)
+  val showSpeedBinge = preferenceStore.getBoolean("show_speed_binge", true)
+  val showFeaturedHero = preferenceStore.getBoolean("show_featured_hero", false)
   val homeSectionOrder = preferenceStore.getString("home_section_order", HomeSection.defaultOrderCsv)
-  val showContinueWatching = preferenceStore.getBoolean("show_continue_watching", true)
-  val showContinueListening = preferenceStore.getBoolean("show_continue_listening", true)
-  val showUpNext = preferenceStore.getBoolean("show_up_next", true)
-  val showRecentlyAdded = preferenceStore.getBoolean("show_recently_added", true)
+  val showContinueWatching = preferenceStore.getBoolean("show_continue_watching", false)
+  val showContinueListening = preferenceStore.getBoolean("show_continue_listening", false)
+  val showUpNext = preferenceStore.getBoolean("show_up_next", false)
+  val showRecentlyAdded = preferenceStore.getBoolean("show_recently_added", false)
   val showShowsSection = preferenceStore.getBoolean("show_shows_section", true)
-  val showMoviesSection = preferenceStore.getBoolean("show_movies_section", true)
+  val showMoviesSection = preferenceStore.getBoolean("show_movies_section", false)
   val showFoldersSection = preferenceStore.getBoolean("show_folders_section", true)
   val seekbarStyle = preferenceStore.getEnum("seekbar_style", SeekbarStyle.Wavy)
   val modernSeekbarStyle = preferenceStore.getEnum("modern_seekbar_style", SeekbarStyle.Standard)
@@ -107,6 +110,12 @@ class AppearancePreferences(
       "SUBTITLES,AUDIO_TRACK,EXPLAIN,MORE_OPTIONS",
     )
 
+  val modernTopLeftControls =
+    preferenceStore.getString(
+      "modern_top_left_controls",
+      "BACK_ARROW,PICTURE_IN_PICTURE",
+    )
+
   fun selectTheme(theme: AppTheme) {
     selectedCustomThemeId.set("")
     appTheme.set(theme)
@@ -131,6 +140,7 @@ class AppearancePreferences(
 
   fun setHomeSectionVisible(section: HomeSection, visible: Boolean) {
     when (section) {
+      HomeSection.SPEED_BINGE -> showSpeedBinge.set(visible)
       HomeSection.FEATURED -> showFeaturedHero.set(visible)
       HomeSection.CONTINUE_WATCHING -> showContinueWatching.set(visible)
       HomeSection.CONTINUE_LISTENING -> showContinueListening.set(visible)
@@ -154,6 +164,7 @@ class AppearancePreferences(
 
   fun resetHomeSections() {
     homeSectionOrder.delete()
+    showSpeedBinge.delete()
     showFeaturedHero.delete()
     showContinueWatching.delete()
     showContinueListening.delete()

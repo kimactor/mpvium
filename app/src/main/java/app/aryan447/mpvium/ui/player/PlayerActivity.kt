@@ -26,6 +26,7 @@ import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -37,16 +38,21 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.lifecycleScope
+import app.aryan447.mpvium.R
 import app.aryan447.mpvium.database.entities.PlaybackStateEntity
 import app.aryan447.mpvium.databinding.PlayerLayoutBinding
 import app.aryan447.mpvium.domain.playbackstate.PlaybackCheckpointDecider
 import app.aryan447.mpvium.domain.playbackstate.repository.PlaybackStateRepository
+import app.aryan447.mpvium.domain.streaming.LibraryIndexRepository
 import app.aryan447.mpvium.domain.audio.AudioArtworkStore
 import app.aryan447.mpvium.domain.media.model.LocalAlbum
 import app.aryan447.mpvium.preferences.AdvancedPreferences
 import app.aryan447.mpvium.preferences.AppearancePreferences
 import app.aryan447.mpvium.preferences.AudioPreferences
 import app.aryan447.mpvium.preferences.BrowserPreferences
+import app.aryan447.mpvium.preferences.DecoderPreferences
+import app.aryan447.mpvium.preferences.MpvConfigOwnershipPolicy
+import app.aryan447.mpvium.preferences.ScriptFileHelper
 import app.aryan447.mpvium.preferences.PlayerLayout
 import app.aryan447.mpvium.preferences.PlayerPreferences
 import app.aryan447.mpvium.preferences.SubtitlesPreferences
@@ -58,6 +64,7 @@ import app.aryan447.mpvium.ui.widget.ContinueWatchingWidgetProvider
 import app.aryan447.mpvium.utils.history.RecentlyPlayedOps
 import app.aryan447.mpvium.utils.locale.LocaleHelper
 import app.aryan447.mpvium.utils.media.HttpUtils
+import app.aryan447.mpvium.utils.media.YouTubeExtractor
 import app.aryan447.mpvium.utils.media.MediaLibraryEvents
 import app.aryan447.mpvium.utils.media.SubtitleOps
 import app.aryan447.mpvium.utils.storage.FileTypeUtils
@@ -169,9 +176,19 @@ class PlayerActivity :
   private val appearancePreferences: AppearancePreferences by inject()
 
   /**
+   * Preferences for decoder settings (hardware/software).
+   */
+  private val decoderPreferences: DecoderPreferences by inject()
+
+  /**
    * Manager for file operations.
    */
   private val fileManager: FileManager by inject()
+
+  /**
+   * Library index repository for resolving series episodes across folders.
+   */
+  private val libraryIndexRepository: LibraryIndexRepository by inject()
 
   /**
    * Store for audio artwork.
@@ -204,6 +221,10 @@ class PlayerActivity :
    * For network streams, this includes a hash of the URI to ensure uniqueness.
    */
   private var mediaIdentifier = ""
+
+  private var pendingYouTubeAudioUrl: String? = null
+  private var isCurrentStreamYouTube: Boolean = false
+  private var youtubeResolveJob: kotlinx.coroutines.Job? = null
 
   /**
    * Playlist of URIs for sequential playback
@@ -248,6 +269,11 @@ class PlayerActivity :
    * Used to skip thumbnail/metadata extraction for network streams.
    */
   private var isM3uPlaylist: Boolean = false
+  private var consecutivePlaybackErrors = 0
+
+  fun resetConsecutivePlaybackErrors() {
+    consecutivePlaybackErrors = 0
+  }
 
   /**
    * Helper for managing Picture-in-Picture mode.
@@ -463,21 +489,31 @@ class PlayerActivity :
       val key = subtitleProfileRepository.resolveKey(fileName, intent.data?.path ?: intent.data?.toString())
       val profile = subtitleProfileRepository.getProfile(key)
       if (profile != null) {
-        MPVLib.setPropertyFloat("sub-scale", profile.subScale)
-        MPVLib.setPropertyInt("sub-pos", profile.subPos)
-        MPVLib.setPropertyInt("secondary-sub-pos", (profile.subPos - 10).coerceIn(0, 110))
+        MpvConfigWriter.setPropertyFloat("sub-scale", profile.subScale)
+        MpvConfigWriter.setPropertyInt("sub-pos", profile.subPos)
+        MpvConfigWriter.setPropertyInt("secondary-sub-pos", (profile.subPos - 10).coerceIn(0, 110))
       }
     }
 
     getPlayableUri(intent)?.let { uri ->
-      applySeekCacheOptionsBeforeLoadfile(uri)
-      player.playFile(uri)
+      applyDecoderOptionsBeforeLoadfile()
+      if (YouTubeExtractor.isYouTubeUrl(uri)) {
+        resolveAndPlayYouTube(uri, isInitialPlay = true)
+      } else {
+        youtubeResolveJob?.cancel()
+        pendingYouTubeAudioUrl = null
+        isCurrentStreamYouTube = false
+        applySeekCacheOptionsBeforeLoadfile(uri)
+        player.playFile(uri)
+      }
     }
 
     // Only set orientation immediately if NOT in Video mode
     // For Video mode, wait for video-params/aspect to become available
     if (isAudioMode) {
-      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      if (!app.aryan447.mpvium.utils.DeviceUtils.isTv(this)) {
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+      }
       window.statusBarColor = android.graphics.Color.TRANSPARENT
       window.navigationBarColor = android.graphics.Color.TRANSPARENT
       try {
@@ -548,6 +584,12 @@ class PlayerActivity :
       return
     }
 
+    // When controls are visible on TV or phone, Back dismisses the controls first
+    if (viewModel.controlsShown.value) {
+      viewModel.hideControls()
+      return
+    }
+
     // Check if auto PIP is enabled - enter PIP mode instead of finishing
     if (playerPreferences.autoPiPOnNavigation.get() && isReady) {
       pipHelper.enterPipMode()
@@ -559,16 +601,21 @@ class PlayerActivity :
   }
 
   private fun setupPlayerControls() {
+    val isTv = app.aryan447.mpvium.utils.DeviceUtils.isTv(this)
     binding.controls.setContent {
-      MpviumTheme {
-        PlayerControls(
-          viewModel = viewModel,
-          onBackPress = {
-            isUserFinishing = true
-            finish()
-          },
-          modifier = Modifier,
-        )
+      androidx.compose.runtime.CompositionLocalProvider(
+        app.aryan447.mpvium.ui.utils.LocalIsTv provides isTv,
+      ) {
+        MpviumTheme {
+          PlayerControls(
+            viewModel = viewModel,
+            onBackPress = {
+              isUserFinishing = true
+              finish()
+            },
+            modifier = Modifier,
+          )
+        }
       }
     }
   }
@@ -583,7 +630,7 @@ class PlayerActivity :
   private fun setupAudio() {
     audioPreferences.audioChannels.get().let {
       runCatching {
-        MPVLib.setPropertyString(it.property, it.value)
+        MpvConfigWriter.setPropertyString(it.property, it.value)
       }.onFailure { e ->
         Log.e(TAG, "Error setting audio channels: ${it.property}=${it.value}", e)
       }
@@ -996,6 +1043,14 @@ class PlayerActivity :
 
     // Add observer after initialization
     MPVLib.addObserver(playerObserver)
+
+    // Track mpv.conf ownership changes so the next file starts with the
+    // options the user handed over to their configuration.
+    lifecycleScope.launch {
+      advancedPreferences.mpvConfOverrides.changes().collect { values ->
+        MpvConfigOwnershipPolicy.configure(values)
+      }
+    }
   }
 
   /**
@@ -1027,6 +1082,25 @@ class PlayerActivity :
       Log.d(TAG, "No MPV directory configured, using preferences fallback")
       copyMPVConfigFromPreferences()
       pruneDisabledScripts()
+    }
+
+    // Normalize any existing .txt files in internal scripts directory to .lua/.js
+    runCatching {
+      val internalScriptsDir = File(filesDir, "scripts")
+      if (internalScriptsDir.exists()) {
+        internalScriptsDir.listFiles()?.forEach { file ->
+          if (file.isFile && file.name.endsWith(".txt", ignoreCase = true)) {
+            val normalized = ScriptFileHelper.normalizeScriptName(file.name)
+            if (normalized != null && normalized != file.name) {
+              val dest = File(internalScriptsDir, normalized)
+              if (!dest.exists()) {
+                file.renameTo(dest)
+                Log.d(TAG, "Normalized script filename: ${file.name} -> $normalized")
+              }
+            }
+          }
+        }
+      }
     }
   }
 
@@ -1154,14 +1228,15 @@ class PlayerActivity :
     sourceDir.listFiles().forEach { file ->
       if (!file.isFile) return@forEach
       val name = file.name ?: return@forEach
-      if (!isScriptFileName(name) || name in disabled) return@forEach
+      val normalizedName = ScriptFileHelper.normalizeScriptName(name) ?: return@forEach
+      if (normalizedName in disabled || name in disabled) return@forEach
       runCatching {
         contentResolver.openInputStream(file.uri)?.use { input ->
-          File(internalScriptsDir, name).outputStream().use { output ->
+          File(internalScriptsDir, normalizedName).outputStream().use { output ->
             input.copyTo(output)
           }
           count++
-          Log.d(TAG, "Synced script: $name")
+          Log.d(TAG, "Synced script: $normalizedName")
         }
       }.onFailure { e ->
         Log.e(TAG, "Error syncing script: $name", e)
@@ -1242,6 +1317,7 @@ class PlayerActivity :
   override fun onResume() {
     super.onResume()
     updateVolume()
+    syncDecoderPreferenceIfChanged()
   }
 
   /**
@@ -1429,11 +1505,12 @@ class PlayerActivity :
       uri?.resolveUri(this@PlayerActivity)
     } else {
       intent.getStringExtra(Intent.EXTRA_TEXT)?.let { text ->
-        val uri = text.trim().toUri()
-        if (uri.isHierarchical && !uri.isRelative) {
-          uri.resolveUri(this)
-        } else {
-          null
+        HttpUtils.extractUrlFromSharedText(text)?.toUri()?.let { uri ->
+          if (uri.isHierarchical && !uri.isRelative) {
+            uri.resolveUri(this)
+          } else {
+            null
+          }
         }
       }
     }
@@ -1466,6 +1543,10 @@ class PlayerActivity :
    * @return The extracted filename
    */
   private fun extractFileNameFromUri(uri: Uri): String {
+    if (YouTubeExtractor.isYouTubeUrl(uri.toString())) {
+      return getString(R.string.youtube_stream_title)
+    }
+
     // For HTTP/HTTPS URLs, extract from path (will be updated async via HTTP headers)
     if (HttpUtils.isNetworkStream(uri)) {
       // Get the last path segment and decode URL encoding
@@ -1521,6 +1602,7 @@ class PlayerActivity :
    * @param index The index of the playlist item to play
    */
   internal fun playPlaylistItem(index: Int) {
+    consecutivePlaybackErrors = 0
     if (index in playlist.indices) {
       loadPlaylistItem(index)
     }
@@ -1533,8 +1615,8 @@ class PlayerActivity :
    * @return The extracted URI, or null if not found
    */
   private fun extractUriFromIntent(intent: Intent): Uri? =
-    if (intent.type == "text/plain") {
-      intent.getStringExtra(Intent.EXTRA_TEXT)?.toUri()
+    if (intent.type?.startsWith("text/") == true) {
+      intent.getStringExtra(Intent.EXTRA_TEXT)?.let { HttpUtils.extractUrlFromSharedText(it)?.toUri() }
     } else {
       intent.data ?: if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
         intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -1834,9 +1916,10 @@ class PlayerActivity :
    *
    * @param eventId The MPV event ID
    */
-  internal fun event(eventId: Int) {
+  internal fun event(eventId: Int, data: MPVNode? = null) {
     when (eventId) {
       MPVLib.MpvEvent.MPV_EVENT_FILE_LOADED -> {
+        consecutivePlaybackErrors = 0
         handleFileLoaded()
         isReady = true
       }
@@ -1845,6 +1928,43 @@ class PlayerActivity :
         player.isExiting = false
         if (!isReady) {
           isReady = true
+        }
+      }
+
+      MPVLib.MpvEvent.MPV_EVENT_END_FILE -> {
+        handleEndFileEvent(data)
+      }
+    }
+  }
+
+  private fun handleEndFileEvent(data: MPVNode?) {
+    val reason = runCatching { data?.get("reason")?.asInt() }.getOrNull()
+    val error = runCatching { data?.get("error")?.asInt() }.getOrNull()
+    val isError = reason == 4L || (error != null && error < 0L)
+
+    if (isError) {
+      Log.w(TAG, "File playback failed with error (reason=$reason, error=$error): $fileName")
+      if (playlist.isNotEmpty() && playlist.size > 1) {
+        consecutivePlaybackErrors++
+        if (consecutivePlaybackErrors < playlist.size) {
+          Log.i(
+            TAG,
+            "Auto-advancing to next video after failure ($consecutivePlaybackErrors/${playlist.size})",
+          )
+          Toast.makeText(
+            this,
+            getString(R.string.playback_failed_next, fileName),
+            Toast.LENGTH_SHORT,
+          ).show()
+          playNext()
+        } else {
+          Log.e(TAG, "All items in playlist failed to play")
+          consecutivePlaybackErrors = 0
+          Toast.makeText(
+            this,
+            R.string.playback_failed_all,
+            Toast.LENGTH_LONG,
+          ).show()
         }
       }
     }
@@ -1879,6 +1999,23 @@ class PlayerActivity :
     // Start media notification service (like YouTube - always show notification)
     startBackgroundPlayback()
 
+    val configuredDecoder = decoderPreferences.effectiveDefaultDecoder(app.aryan447.mpvium.utils.DeviceUtils.isTv(this))
+    val activeHwdec = MPVLib.getPropertyString("hwdec")
+    val hwdecCurrent = MPVLib.getPropertyString("hwdec-current")
+    val videoCodec = MPVLib.getPropertyString("video-codec")
+    Log.i(TAG, "Playback started - Decoder Diagnostics: configured=${configuredDecoder.name}, hwdec=$activeHwdec, hwdec-current=$hwdecCurrent, video-codec=$videoCodec")
+
+    val ytAudioUrl = pendingYouTubeAudioUrl
+    pendingYouTubeAudioUrl = null
+    if (!ytAudioUrl.isNullOrBlank()) {
+      lifecycleScope.launch(Dispatchers.Default) {
+        MPVLib.command("audio-add", ytAudioUrl, "select")
+      }
+    }
+    if (isCurrentStreamYouTube && fileName.isNotBlank()) {
+      MPVLib.setPropertyString("force-media-title", fileName)
+    }
+
     // Reset AB loop values when video changes
     viewModel.clearABLoop()
 
@@ -1895,7 +2032,7 @@ class PlayerActivity :
       if (!hasState) {
         withContext(Dispatchers.Main) {
           val zoomPreference = playerPreferences.defaultVideoZoom.get()
-          MPVLib.setPropertyDouble("video-zoom", zoomPreference.toDouble())
+          MpvConfigWriter.setPropertyDouble("video-zoom", zoomPreference.toDouble())
           viewModel.setVideoZoom(zoomPreference)
         }
       }
@@ -2019,7 +2156,7 @@ class PlayerActivity :
     lifecycleScope.launch(Dispatchers.IO) {
       try {
         val uri = extractUriFromIntent(intent)
-        if (uri == null || !HttpUtils.isNetworkStream(uri)) {
+        if (uri == null || !HttpUtils.isNetworkStream(uri) || isCurrentStreamYouTube) {
           return@launch
         }
 
@@ -2154,30 +2291,30 @@ class PlayerActivity :
    */
   private fun applySubtitlePreferences() {
     // Typography settings
-    MPVLib.setPropertyString("sub-font", subtitlesPreferences.font.get())
-    MPVLib.setPropertyString("secondary-sub-font", subtitlesPreferences.font.get())
-    MPVLib.setPropertyInt("sub-font-size", subtitlesPreferences.fontSize.get())
-    MPVLib.setPropertyBoolean("sub-bold", subtitlesPreferences.bold.get())
-    MPVLib.setPropertyBoolean("sub-italic", subtitlesPreferences.italic.get())
-    MPVLib.setPropertyString("sub-justify", subtitlesPreferences.justification.get().value)
-    MPVLib.setPropertyString("sub-border-style", subtitlesPreferences.borderStyle.get().value)
-    MPVLib.setPropertyInt("sub-outline-size", subtitlesPreferences.borderSize.get())
-    MPVLib.setPropertyInt("sub-shadow-offset", subtitlesPreferences.shadowOffset.get())
+    MpvConfigWriter.setPropertyString("sub-font", subtitlesPreferences.font.get())
+    MpvConfigWriter.setPropertyString("secondary-sub-font", subtitlesPreferences.font.get())
+    MpvConfigWriter.setPropertyInt("sub-font-size", subtitlesPreferences.fontSize.get())
+    MpvConfigWriter.setPropertyBoolean("sub-bold", subtitlesPreferences.bold.get())
+    MpvConfigWriter.setPropertyBoolean("sub-italic", subtitlesPreferences.italic.get())
+    MpvConfigWriter.setPropertyString("sub-justify", subtitlesPreferences.justification.get().value)
+    MpvConfigWriter.setPropertyString("sub-border-style", subtitlesPreferences.borderStyle.get().value)
+    MpvConfigWriter.setPropertyInt("sub-outline-size", subtitlesPreferences.borderSize.get())
+    MpvConfigWriter.setPropertyInt("sub-shadow-offset", subtitlesPreferences.shadowOffset.get())
 
     // Color settings
-    MPVLib.setPropertyString("sub-color", subtitlesPreferences.textColor.get().toColorHexString())
-    MPVLib.setPropertyString("sub-border-color", subtitlesPreferences.borderColor.get().toColorHexString())
-    MPVLib.setPropertyString("sub-back-color", subtitlesPreferences.backgroundColor.get().toColorHexString())
+    MpvConfigWriter.setPropertyString("sub-color", subtitlesPreferences.textColor.get().toColorHexString())
+    MpvConfigWriter.setPropertyString("sub-border-color", subtitlesPreferences.borderColor.get().toColorHexString())
+    MpvConfigWriter.setPropertyString("sub-back-color", subtitlesPreferences.backgroundColor.get().toColorHexString())
 
     // Miscellaneous settings
     val overrideAssSubs = subtitlesPreferences.overrideAssSubs.get()
-    MPVLib.setPropertyString("sub-ass-override", if (overrideAssSubs) "force" else "scale")
-    MPVLib.setPropertyString("secondary-sub-ass-override", if (overrideAssSubs) "force" else "scale")
+    MpvConfigWriter.setPropertyString("sub-ass-override", if (overrideAssSubs) "force" else "scale")
+    MpvConfigWriter.setPropertyString("secondary-sub-ass-override", if (overrideAssSubs) "force" else "scale")
 
     val scaleByWindow = subtitlesPreferences.scaleByWindow.get()
     val scaleValue = if (scaleByWindow) "yes" else "no"
-    MPVLib.setPropertyString("sub-scale-by-window", scaleValue)
-    MPVLib.setPropertyString("sub-use-margins", scaleValue)
+    MpvConfigWriter.setPropertyString("sub-scale-by-window", scaleValue)
+    MpvConfigWriter.setPropertyString("sub-use-margins", scaleValue)
 
     val effectiveScale: Float
     val effectivePos: Int
@@ -2197,9 +2334,9 @@ class PlayerActivity :
       effectivePos = subtitlesPreferences.subPos.get()
     }
 
-    MPVLib.setPropertyFloat("sub-scale", effectiveScale)
-    MPVLib.setPropertyInt("sub-pos", effectivePos)
-    MPVLib.setPropertyInt("secondary-sub-pos", (effectivePos - 10).coerceIn(0, 110))
+    MpvConfigWriter.setPropertyFloat("sub-scale", effectiveScale)
+    MpvConfigWriter.setPropertyInt("sub-pos", effectivePos)
+    MpvConfigWriter.setPropertyInt("secondary-sub-pos", (effectivePos - 10).coerceIn(0, 110))
 
     Log.d(TAG, "Applied subtitle preferences")
   }
@@ -2471,13 +2608,13 @@ class PlayerActivity :
       Log.d(TAG, "Restored audio track: ${state.aid} (user selection)")
     }
 
-    MPVLib.setPropertyDouble("sub-delay", subDelay)
-    MPVLib.setPropertyDouble("speed", state.playbackSpeed)
-    MPVLib.setPropertyDouble("audio-delay", audioDelay)
-    MPVLib.setPropertyDouble("sub-speed", state.subSpeed)
+    MpvConfigWriter.setPropertyDouble("sub-delay", subDelay)
+    MpvConfigWriter.setPropertyDouble("speed", state.playbackSpeed)
+    MpvConfigWriter.setPropertyDouble("audio-delay", audioDelay)
+    MpvConfigWriter.setPropertyDouble("sub-speed", state.subSpeed)
 
     // Restore video zoom from saved state
-    MPVLib.setPropertyDouble("video-zoom", state.videoZoom.toDouble())
+    MpvConfigWriter.setPropertyDouble("video-zoom", state.videoZoom.toDouble())
     viewModel.setVideoZoom(state.videoZoom)
 
     if (playerPreferences.savePositionOnQuit.get() && state.lastPosition != 0) {
@@ -2495,7 +2632,7 @@ class PlayerActivity :
   private fun applyDefaultSettings(state: PlaybackStateEntity?) {
     if (state == null) {
       val defaultSubSpeed = subtitlesPreferences.defaultSubSpeed.get().toDouble()
-      MPVLib.setPropertyDouble("sub-speed", defaultSubSpeed)
+      MpvConfigWriter.setPropertyDouble("sub-speed", defaultSubSpeed)
     }
   }
 
@@ -2518,32 +2655,39 @@ class PlayerActivity :
         return@runCatching
       }
 
+      val networkFilePath = uri.getQueryParameter("network_path")
+        ?: (if (uri == extractUriFromIntent(intent)) intent.getStringExtra("network_file_path") else null)
+
       val filePath =
-        when (uri.scheme) {
-          "file" -> {
-            uri.path ?: uri.toString()
-          }
+        if (networkFilePath != null) {
+          networkFilePath
+        } else {
+          when (uri.scheme) {
+            "file" -> {
+              uri.path ?: uri.toString()
+            }
 
-          "content" -> {
-            contentResolver
-              .query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DATA),
-                null,
-                null,
-                null,
-              )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                  val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                  if (columnIndex != -1) cursor.getString(columnIndex) else null
-                } else {
-                  null
-                }
-              } ?: uri.toString()
-          }
+            "content" -> {
+              contentResolver
+                .query(
+                  uri,
+                  arrayOf(MediaStore.MediaColumns.DATA),
+                  null,
+                  null,
+                  null,
+                )?.use { cursor ->
+                  if (cursor.moveToFirst()) {
+                    val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (columnIndex != -1) cursor.getString(columnIndex) else null
+                  } else {
+                    null
+                  }
+                } ?: uri.toString()
+            }
 
-          else -> {
-            uri.toString()
+            else -> {
+              uri.toString()
+            }
           }
         }
 
@@ -2721,10 +2865,54 @@ class PlayerActivity :
 
     // Load the new file
     getPlayableUri(intent)?.let { uri ->
-      applySeekCacheOptionsBeforeLoadfile(uri)
-      // Avoid blocking UI thread while mpv opens network streams (e.g., HLS).
-      lifecycleScope.launch(Dispatchers.Default) {
-        MPVLib.command("loadfile", uri)
+      applyDecoderOptionsBeforeLoadfile()
+      if (YouTubeExtractor.isYouTubeUrl(uri)) {
+        resolveAndPlayYouTube(uri, isInitialPlay = false)
+      } else {
+        youtubeResolveJob?.cancel()
+        pendingYouTubeAudioUrl = null
+        isCurrentStreamYouTube = false
+        applySeekCacheOptionsBeforeLoadfile(uri)
+        // Avoid blocking UI thread while mpv opens network streams (e.g., HLS).
+        lifecycleScope.launch(Dispatchers.Default) {
+          MPVLib.command("loadfile", uri)
+        }
+      }
+    }
+  }
+
+  private fun resolveAndPlayYouTube(youtubeUrl: String, isInitialPlay: Boolean) {
+    youtubeResolveJob?.cancel()
+    isCurrentStreamYouTube = true
+    pendingYouTubeAudioUrl = null
+    youtubeResolveJob = lifecycleScope.launch {
+      val result = YouTubeExtractor.resolve(youtubeUrl)
+      result.onSuccess { resolved ->
+        resolved.title?.let { title ->
+          fileName = title
+          viewModel.setMediaTitle(title)
+          if (isReady) {
+            MPVLib.setPropertyString("force-media-title", title)
+          }
+        }
+        pendingYouTubeAudioUrl = resolved.audioUrl
+        applySeekCacheOptionsBeforeLoadfile(resolved.videoUrl)
+        if (isInitialPlay && !player.isSurfaceReady) {
+          player.playFile(resolved.videoUrl)
+        } else {
+          withContext(Dispatchers.Default) {
+            MPVLib.command("loadfile", resolved.videoUrl)
+          }
+        }
+      }.onFailure {
+        Toast.makeText(
+          this@PlayerActivity,
+          R.string.youtube_playback_failed,
+          Toast.LENGTH_LONG,
+        ).show()
+        if (isInitialPlay) {
+          finish()
+        }
       }
     }
   }
@@ -2813,6 +3001,11 @@ class PlayerActivity :
    * to the correct orientation, starting with landscape as fallback.
    */
   private fun setOrientation() {
+    if (app.aryan447.mpvium.utils.DeviceUtils.isTv(this)) {
+      requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+      return
+    }
+
     if (viewModel.isAudioMode.value) {
       requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
       return
@@ -2872,45 +3065,70 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
-    val isTrackSheetOpen =
-      viewModel.sheetShown.value == Sheets.SubtitleTracks ||
-        viewModel.sheetShown.value == Sheets.AudioTracks
-    val isNoSheetOpen = viewModel.sheetShown.value == Sheets.None
+    val isNoSheetOpen = viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None
+    val areControlsVisible = viewModel.controlsShown.value
+
+    if (areControlsVisible) {
+      viewModel.keepControlsAlive()
+    }
 
     when (keyCode) {
-      KeyEvent.KEYCODE_DPAD_UP -> {
-        return super.onKeyDown(keyCode, event)
-      }
-
-      KeyEvent.KEYCODE_DPAD_DOWN,
-      KeyEvent.KEYCODE_DPAD_RIGHT,
-      KeyEvent.KEYCODE_DPAD_LEFT,
-        -> {
-        if (isTrackSheetOpen) {
-          return super.onKeyDown(keyCode, event)
-        }
-
-        if (isNoSheetOpen) {
-          when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-              viewModel.handleRightDoubleTap()
-              return true
-            }
-
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-              viewModel.handleLeftDoubleTap()
-              return true
-            }
-          }
+      KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+        if (!areControlsVisible && isNoSheetOpen) {
+          viewModel.showControls()
+          return true
         }
         return super.onKeyDown(keyCode, event)
       }
 
-      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-        if (isTrackSheetOpen) {
+      KeyEvent.KEYCODE_DPAD_RIGHT -> {
+        if (!isNoSheetOpen) {
           return super.onKeyDown(keyCode, event)
         }
+
+        if (!areControlsVisible) {
+          viewModel.handleRightDoubleTap()
+          return true
+        }
         return super.onKeyDown(keyCode, event)
+      }
+
+      KeyEvent.KEYCODE_DPAD_LEFT -> {
+        if (!isNoSheetOpen) {
+          return super.onKeyDown(keyCode, event)
+        }
+
+        if (!areControlsVisible) {
+          viewModel.handleLeftDoubleTap()
+          return true
+        }
+        return super.onKeyDown(keyCode, event)
+      }
+
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+        if (!isNoSheetOpen) {
+          return super.onKeyDown(keyCode, event)
+        }
+        if (!areControlsVisible) {
+          viewModel.pauseUnpause()
+          viewModel.showControls()
+          return true
+        }
+        return super.onKeyDown(keyCode, event)
+      }
+
+      KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_INFO -> {
+        if (areControlsVisible) {
+          viewModel.hideControls()
+        } else {
+          viewModel.showControls()
+        }
+        return true
+      }
+
+      KeyEvent.KEYCODE_VOLUME_MUTE -> {
+        MPVLib.command("cycle", "mute")
+        return true
       }
 
       KeyEvent.KEYCODE_SPACE -> {
@@ -2935,6 +3153,26 @@ class PlayerActivity :
         return true
       }
 
+      KeyEvent.KEYCODE_HEADSETHOOK,
+      KeyEvent.KEYCODE_MEDIA_PLAY,
+      KeyEvent.KEYCODE_MEDIA_PAUSE,
+      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+        viewModel.handleMediaPlay()
+        return true
+      }
+
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+      KeyEvent.KEYCODE_CHANNEL_DOWN -> {
+        viewModel.handleMediaPrevious()
+        return true
+      }
+
+      KeyEvent.KEYCODE_MEDIA_NEXT,
+      KeyEvent.KEYCODE_CHANNEL_UP -> {
+        viewModel.handleMediaNext()
+        return true
+      }
+
       KeyEvent.KEYCODE_MEDIA_REWIND -> {
         viewModel.handleLeftDoubleTap()
         return true
@@ -2946,7 +3184,9 @@ class PlayerActivity :
       }
 
       else -> {
-        event?.let { player.onKey(it) }
+        if (isNoSheetOpen) {
+          event?.let { player.onKey(it) }
+        }
         return super.onKeyDown(keyCode, event)
       }
     }
@@ -2963,10 +3203,38 @@ class PlayerActivity :
     keyCode: Int,
     event: KeyEvent?,
   ): Boolean {
-    event?.let {
-      if (player.onKey(it)) return true
+    when (keyCode) {
+      KeyEvent.KEYCODE_HEADSETHOOK,
+      KeyEvent.KEYCODE_MEDIA_PLAY,
+      KeyEvent.KEYCODE_MEDIA_PAUSE,
+      KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+      KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+      KeyEvent.KEYCODE_MEDIA_NEXT,
+      KeyEvent.KEYCODE_MEDIA_REWIND,
+      KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+      KeyEvent.KEYCODE_MEDIA_STOP,
+      KeyEvent.KEYCODE_CHANNEL_UP,
+      KeyEvent.KEYCODE_CHANNEL_DOWN -> return true
+      else -> {
+        val isNoSheetOpen = viewModel.sheetShown.value == Sheets.None && viewModel.panelShown.value == Panels.None
+        val areControlsVisible = viewModel.controlsShown.value
+        val isDpadKey = when (keyCode) {
+          KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+          KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
+          KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+          KeyEvent.KEYCODE_NUMPAD_ENTER -> true
+          else -> false
+        }
+        // Prevent key release from triggering mpv bindings (like seek 10 on RIGHT) while navigating sheets or controls
+        if (!isNoSheetOpen || (areControlsVisible && isDpadKey)) {
+          return super.onKeyUp(keyCode, event)
+        }
+        event?.let {
+          if (player.onKey(it)) return true
+        }
+        return super.onKeyUp(keyCode, event)
+      }
     }
-    return super.onKeyUp(keyCode, event)
   }
 
   // ==================== System UI Management ====================
@@ -3519,13 +3787,14 @@ class PlayerActivity :
       val profile = subtitleProfileRepository.getProfile(key)
       val pos = profile?.subPos ?: subtitlesPreferences.subPos.get()
       val scale = profile?.subScale ?: subtitlesPreferences.subScale.get()
-      MPVLib.setPropertyFloat("sub-scale", scale)
-      MPVLib.setPropertyInt("sub-pos", pos)
-      MPVLib.setPropertyInt("secondary-sub-pos", (pos - 10).coerceIn(0, 110))
+      MpvConfigWriter.setPropertyFloat("sub-scale", scale)
+      MpvConfigWriter.setPropertyInt("sub-pos", pos)
+      MpvConfigWriter.setPropertyInt("secondary-sub-pos", (pos - 10).coerceIn(0, 110))
     }
 
     // Load the new video
     // Avoid blocking UI thread while mpv opens network streams (e.g., HLS).
+    applyDecoderOptionsBeforeLoadfile()
     applySeekCacheOptionsBeforeLoadfile(playableUri)
     lifecycleScope.launch(Dispatchers.Default) {
       MPVLib.command("loadfile", playableUri)
@@ -3612,32 +3881,39 @@ class PlayerActivity :
     name: String,
   ) {
     runCatching {
+      val networkFilePath = uri.getQueryParameter("network_path")
+        ?: (if (uri == extractUriFromIntent(intent)) intent.getStringExtra("network_file_path") else null)
+
       val filePath =
-        when (uri.scheme) {
-          "file" -> {
-            uri.path ?: uri.toString()
-          }
+        if (networkFilePath != null) {
+          networkFilePath
+        } else {
+          when (uri.scheme) {
+            "file" -> {
+              uri.path ?: uri.toString()
+            }
 
-          "content" -> {
-            contentResolver
-              .query(
-                uri,
-                arrayOf(MediaStore.MediaColumns.DATA),
-                null,
-                null,
-                null,
-              )?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                  val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
-                  if (columnIndex != -1) cursor.getString(columnIndex) else null
-                } else {
-                  null
-                }
-              } ?: uri.toString()
-          }
+            "content" -> {
+              contentResolver
+                .query(
+                  uri,
+                  arrayOf(MediaStore.MediaColumns.DATA),
+                  null,
+                  null,
+                  null,
+                )?.use { cursor ->
+                  if (cursor.moveToFirst()) {
+                    val columnIndex = cursor.getColumnIndex(MediaStore.MediaColumns.DATA)
+                    if (columnIndex != -1) cursor.getString(columnIndex) else null
+                  } else {
+                    null
+                  }
+                } ?: uri.toString()
+            }
 
-          else -> {
-            uri.toString()
+            else -> {
+              uri.toString()
+            }
           }
         }
 
@@ -3702,7 +3978,9 @@ class PlayerActivity :
     // Check if this is a network file played via proxy (SMB/WebDAV/FTP)
     // Use the stable network file path instead of the temporary proxy URL
     val networkFilePath = intent.getStringExtra("network_file_path")
-    val networkConnectionId = intent.getLongExtra("network_connection_id", -1L)
+      ?: intent.data?.getQueryParameter("network_path")
+    val networkConnectionId = intent.getLongExtra("network_connection_id", -1L).takeIf { it != -1L }
+      ?: intent.data?.getQueryParameter("connection_id")?.toLongOrNull() ?: -1L
 
     if (networkFilePath != null && networkConnectionId != -1L) {
       // For network files via proxy: use connection ID + file path for stable identifier
@@ -3731,10 +4009,75 @@ class PlayerActivity :
    * For network URIs (http/https/rtmp/etc.), uses a hash of the URI string to distinguish different streams.
    */
   private fun getMediaIdentifierFromUri(uri: Uri, fileName: String): String {
+    val networkFilePath = uri.getQueryParameter("network_path")
+    val networkConnectionId = uri.getQueryParameter("connection_id")?.toLongOrNull()
+    if (networkFilePath != null && networkConnectionId != null && networkConnectionId != -1L) {
+      val identifier = "network_${networkConnectionId}_${networkFilePath.hashCode()}"
+      Log.d(
+        TAG,
+        "Using network file identifier from URI: $identifier (connection: $networkConnectionId, path: $networkFilePath)",
+      )
+      return identifier
+    }
+
     return if (uri.scheme?.startsWith("http") == true || uri.scheme == "rtmp" || uri.scheme == "ftp" || uri.scheme == "rtsp" || uri.scheme == "mms") {
       "${fileName}_${uri.toString().hashCode()}"
     } else {
       fileName
+    }
+  }
+
+  /**
+   * Applies decoder preferences (HW/SW) to MPV before loading a video file on TV devices.
+   * This guarantees that any changes made in Settings or previously are
+   * strictly applied to the player instance, even when PlayerActivity is reused
+   * via singleTask / onNewIntent. Non-TV devices preserve their standard behavior.
+   */
+  internal fun applyDecoderOptionsBeforeLoadfile() {
+    if (!app.aryan447.mpvium.utils.DeviceUtils.isTv(this)) return
+    val configuredDecoder = decoderPreferences.effectiveDefaultDecoder(app.aryan447.mpvium.utils.DeviceUtils.isTv(this))
+    if (configuredDecoder == Decoder.SW) {
+      MPVLib.setOptionString("hwdec", "no")
+      MPVLib.setPropertyString("hwdec", "no")
+      MPVLib.setPropertyString("hwdec-codecs", "")
+    } else {
+      MPVLib.setOptionString("hwdec", configuredDecoder.defaultHwdec)
+      MPVLib.setPropertyString("hwdec", configuredDecoder.defaultHwdec)
+      MPVLib.setPropertyString("hwdec-codecs", "all")
+    }
+    Log.i(TAG, "Applied TV decoder options before loadfile: ${configuredDecoder.name} (hwdec=${configuredDecoder.defaultHwdec})")
+  }
+
+  internal fun applyDecoder(decoder: Decoder) {
+    if (app.aryan447.mpvium.utils.DeviceUtils.isTv(this)) {
+      decoderPreferences.defaultDecoder.set(decoder)
+      if (decoder == Decoder.SW) {
+        MPVLib.setPropertyString("hwdec", "no")
+        MPVLib.setPropertyString("hwdec-codecs", "")
+      } else {
+        MPVLib.setPropertyString("hwdec", decoder.value)
+        MPVLib.setPropertyString("hwdec-codecs", "all")
+      }
+      // Re-initialize video track to drop MediaCodec and immediately bind FFmpeg software decoder (or vice-versa)
+      val currentVid = MPVLib.getPropertyInt("vid") ?: 1
+      if (currentVid > 0) {
+        MPVLib.setPropertyString("vid", "no")
+        MPVLib.setPropertyInt("vid", currentVid)
+      }
+      Log.i(TAG, "Switched TV decoder to ${decoder.name} (hwdec=${decoder.value}) and reloaded video track $currentVid")
+    } else {
+      MPVLib.setPropertyString("hwdec", decoder.value)
+    }
+  }
+
+  private fun syncDecoderPreferenceIfChanged() {
+    if (!app.aryan447.mpvium.utils.DeviceUtils.isTv(this) || !mpvInitialized || !isReady) return
+    val configured = decoderPreferences.effectiveDefaultDecoder(isTv = true)
+    val currentHwdec = MPVLib.getPropertyString("hwdec")
+    val targetHwdec = if (configured == Decoder.SW) "no" else configured.defaultHwdec
+    if (currentHwdec != targetHwdec) {
+      Log.i(TAG, "Syncing TV decoder preference onResume: current=$currentHwdec -> target=$targetHwdec")
+      applyDecoder(configured)
     }
   }
 
@@ -3765,17 +4108,17 @@ class PlayerActivity :
       ),
     )
 
-    MPVLib.setOptionString("demuxer-max-bytes", "${profile.demuxerMaxBytes}")
-    MPVLib.setOptionString("demuxer-max-back-bytes", "${profile.demuxerMaxBackBytes}")
-    MPVLib.setOptionString("demuxer-readahead-secs", "${profile.demuxerReadaheadSecs.roundToInt()}")
-    MPVLib.setOptionString("cache-secs", "${profile.cacheSecs.roundToInt()}")
-    MPVLib.setOptionString("stream-buffer-size", "${profile.streamBufferSize}")
+    MpvConfigWriter.setOptionString("demuxer-max-bytes", "${profile.demuxerMaxBytes}")
+    MpvConfigWriter.setOptionString("demuxer-max-back-bytes", "${profile.demuxerMaxBackBytes}")
+    MpvConfigWriter.setOptionString("demuxer-readahead-secs", "${profile.demuxerReadaheadSecs.roundToInt()}")
+    MpvConfigWriter.setOptionString("cache-secs", "${profile.cacheSecs.roundToInt()}")
+    MpvConfigWriter.setOptionString("stream-buffer-size", "${profile.streamBufferSize}")
 
     runCatching {
-      MPVLib.setPropertyLong("demuxer-max-bytes", profile.demuxerMaxBytes)
-      MPVLib.setPropertyLong("demuxer-max-back-bytes", profile.demuxerMaxBackBytes)
-      MPVLib.setPropertyDouble("demuxer-readahead-secs", profile.demuxerReadaheadSecs)
-      MPVLib.setPropertyDouble("cache-secs", profile.cacheSecs)
+      MpvConfigWriter.setPropertyLong("demuxer-max-bytes", profile.demuxerMaxBytes)
+      MpvConfigWriter.setPropertyLong("demuxer-max-back-bytes", profile.demuxerMaxBackBytes)
+      MpvConfigWriter.setPropertyDouble("demuxer-readahead-secs", profile.demuxerReadaheadSecs)
+      MpvConfigWriter.setPropertyDouble("cache-secs", profile.cacheSecs)
     }
 
     if (advancedPreferences.verboseLogging.get()) {
@@ -3794,6 +4137,44 @@ class PlayerActivity :
         val currentFile = File(currentPath)
         if (!currentFile.exists()) return@runCatching
 
+        val launchSource = intent.getStringExtra("launch_source") ?: ""
+        val isSeriesLaunch = launchSource == "speed_binge_resume" ||
+          launchSource == "series_detail_play" ||
+          launchSource == "series_episode_click"
+
+        if (isSeriesLaunch) {
+          val library = libraryIndexRepository.library.value ?: libraryIndexRepository.getLibrary()
+          val normalizedCurrentPath = currentFile.absolutePath
+          val matchingSeries = library.series.firstOrNull { series ->
+            series.seasons.values.flatten().any { ep ->
+              ep.video.path == currentPath || ep.video.path == normalizedCurrentPath
+            }
+          }
+          if (matchingSeries != null) {
+            val allEpisodes = matchingSeries.seasons.values.flatten()
+            if (allEpisodes.size > 1) {
+              val seriesPlaylist = allEpisodes.map { ep ->
+                val epFile = File(ep.video.path)
+                if (epFile.exists()) epFile.toUri() else ep.video.uri
+              }
+              val seriesIndex = allEpisodes.indexOfFirst { ep ->
+                ep.video.path == currentPath || ep.video.path == normalizedCurrentPath
+              }
+              if (seriesIndex != -1) {
+                withContext(Dispatchers.Main) {
+                  playlist = seriesPlaylist
+                  playlistIndex = seriesIndex
+                  Log.d(TAG, "Auto-playlist generated from series '${matchingSeries.title}': ${playlist.size} episodes")
+                  if (viewModel.shuffleEnabled.value) {
+                    onShuffleToggled(true)
+                  }
+                }
+                return@runCatching
+              }
+            }
+          }
+        }
+
         val parentFolder = currentFile.parentFile ?: return@runCatching
 
         val videoExtensions = FileTypeUtils.VIDEO_EXTENSIONS
@@ -3804,7 +4185,6 @@ class PlayerActivity :
             !FileFilterUtils.shouldSkipFile(file)
         } ?: return@runCatching
 
-        val launchSource = intent.getStringExtra("launch_source") ?: ""
         val siblingFiles = if (launchSource == "video_list" || launchSource == "recently_played_button" || launchSource == "first_video_button") {
           val videoSortType = browserPreferences.videoSortType.get()
           val videoSortOrder = browserPreferences.videoSortOrder.get()

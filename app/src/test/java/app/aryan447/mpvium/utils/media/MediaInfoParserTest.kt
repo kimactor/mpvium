@@ -255,6 +255,108 @@ class MediaInfoParserTest {
         expectedSeason = null,
         expectedEpisode = null,
       ),
+
+      // 12. Anime naming without dash episode separator (issue #195)
+      ParseTestCase(
+        fileName = "[Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88)",
+        expectedTitle = "Blue Exorcist",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 11,
+      ),
+      ParseTestCase(
+        fileName = "[Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88).mkv",
+        expectedTitle = "Blue Exorcist",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 11,
+      ),
+      ParseTestCase(
+        fileName = "[Raizel]Blue_Exorcist_01(1080p_Dual_Audio_FLAC)_(C4329D88)",
+        expectedTitle = "Blue Exorcist",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 1,
+      ),
+      ParseTestCase(
+        fileName = "Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88)",
+        expectedTitle = "Blue Exorcist",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 11,
+      ),
+      ParseTestCase(
+        fileName = "[SubsPlease] Bleach 366 (1080p) [12345678].mkv",
+        expectedTitle = "Bleach",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 366,
+      ),
+      ParseTestCase(
+        fileName = "[Erai-raws] Kimetsu no Yaiba 26 [1080p].mkv",
+        expectedTitle = "Kimetsu no Yaiba",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 26,
+      ),
+      ParseTestCase(
+        fileName = "[HorribleSubs] Fairy Tail 175 [720p].mkv",
+        expectedTitle = "Fairy Tail",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 175,
+      ),
+      ParseTestCase(
+        fileName = "[Group] Title_01.mkv",
+        expectedTitle = "Title",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 1,
+      ),
+      ParseTestCase(
+        fileName = "Title_01.mkv",
+        expectedTitle = "Title",
+        expectedYear = null,
+        expectedSeason = 1,
+        expectedEpisode = 1,
+      ),
+
+      // 13. Movie sequels without year tags or with metadata (issue #226)
+      ParseTestCase(
+        fileName = "Avatar 2 1080p BluRay.mkv",
+        expectedTitle = "Avatar 2",
+        expectedYear = null,
+        expectedSeason = null,
+        expectedEpisode = null,
+      ),
+      ParseTestCase(
+        fileName = "Iron Man 2 1080p.mkv",
+        expectedTitle = "Iron Man 2",
+        expectedYear = null,
+        expectedSeason = null,
+        expectedEpisode = null,
+      ),
+      ParseTestCase(
+        fileName = "Toy Story 3 720p.mkv",
+        expectedTitle = "Toy Story 3",
+        expectedYear = null,
+        expectedSeason = null,
+        expectedEpisode = null,
+      ),
+      ParseTestCase(
+        fileName = "Gladiator 2 1080p.mkv",
+        expectedTitle = "Gladiator 2",
+        expectedYear = null,
+        expectedSeason = null,
+        expectedEpisode = null,
+      ),
+      ParseTestCase(
+        fileName = "Deadpool 2 (2018) 1080p.mkv",
+        expectedTitle = "Deadpool 2",
+        expectedYear = "2018",
+        expectedSeason = null,
+        expectedEpisode = null,
+      ),
     )
 
     for (testCase in testTable) {
@@ -339,6 +441,44 @@ class MediaInfoParserTest {
         expectedNonLatinKey,
         key,
       )
+    }
+
+    val blueExorcistFilenames = listOf(
+      "Blue Exorcist",
+      "[Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88)",
+      "[Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88).mkv",
+      "Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88)",
+      MediaInfoParser.parse("[Raizel]Blue_Exorcist_11(1080p_Dual_Audio_FLAC)_(C4329D88)").title,
+    )
+
+    val expectedBlueExorcistKey = "blueexorcist"
+    for (filename in blueExorcistFilenames) {
+      val key = SeriesDetector.normalizeKey(MediaInfoParser.parse(filename).title)
+      assertEquals(
+        "Normalized key mismatch for Blue Exorcist filename: $filename",
+        expectedBlueExorcistKey,
+        key,
+      )
+    }
+
+    val hotdFilenames = listOf(
+      "House.of.the.Dragon.S01E01.1080p.WEB-DL.mkv",
+      "@SeriesChannel_House_of_the_Dragon_S01E02_1080p_ESub.mp4",
+      "t.me/SeriesChannel House of the Dragon Ep 02.mkv",
+      "House.of.the.Dragon.Episode.02.720p.mp4",
+      "House.of.the.Dragon.E02.1080p.mkv",
+    )
+
+    val expectedHotdKey = "houseofthedragon"
+    for (filename in hotdFilenames) {
+      val parsed = MediaInfoParser.parse(filename)
+      val key = SeriesDetector.normalizeKey(parsed.title)
+      assertEquals(
+        "Normalized key mismatch for House of the Dragon filename: $filename",
+        expectedHotdKey,
+        key,
+      )
+      assertEquals("Expected tv type for: $filename", "tv", parsed.type)
     }
   }
 }
