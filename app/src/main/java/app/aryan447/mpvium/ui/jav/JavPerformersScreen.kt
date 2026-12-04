@@ -77,6 +77,7 @@ object JavPerformersScreen : Screen {
     val backstack = LocalBackStack.current
     var items by remember { mutableStateOf<List<JavLibraryItem>?>(null) }
     var performers by remember { mutableStateOf<Map<String, JavPerformerEntity>>(emptyMap()) }
+    var avatarAttempt by remember { mutableIntStateOf(0) }
     var reload by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(reload) {
@@ -100,6 +101,7 @@ object JavPerformersScreen : Screen {
           actions = {
             IconButton(onClick = {
               performerRepository.clearAvatarAttempts()
+              avatarAttempt++
               reload++
             }) {
               Icon(
@@ -137,6 +139,7 @@ object JavPerformersScreen : Screen {
             JavPerformerRow(
               summary = summary,
               initialAvatarPath = performers[summary.key]?.avatarPath,
+              avatarAttempt = avatarAttempt,
               onClick = { backstack.add(JavPerformerScreen(summary.key, summary.name)) },
             )
           }
@@ -222,11 +225,12 @@ data class JavPerformerScreen(
       JavPerformerMergeDialog(
         performers = allPerformers.filter { it.key != key },
         onDismiss = { showMerge = false },
-        onSelect = { targetKey ->
+        onSelect = { target ->
           scope.launch {
-            performerRepository.merge(key, targetKey)
+            performerRepository.merge(key, target.key)
             showMerge = false
-            reload++
+            backstack.removeLastOrNull()
+            backstack.add(JavPerformerScreen(target.key, target.name))
           }
         },
       )
@@ -320,13 +324,14 @@ data class JavPerformerScreen(
 private fun JavPerformerRow(
   summary: JavPerformerSummary,
   initialAvatarPath: String?,
+  avatarAttempt: Int,
   onClick: () -> Unit,
 ) {
   val performerRepository = koinInject<JavPerformerRepository>()
   var avatarPath by remember(summary.key, initialAvatarPath) {
     mutableStateOf(initialAvatarPath)
   }
-  LaunchedEffect(summary.key, initialAvatarPath) {
+  LaunchedEffect(summary.key, initialAvatarPath, avatarAttempt) {
     if (avatarPath == null) {
       avatarPath = performerRepository.avatarFor(summary.key)
     }
@@ -555,9 +560,9 @@ private fun JavPerformerEditDialog(
 private fun JavPerformerMergeDialog(
   performers: List<JavPerformerEntity>,
   onDismiss: () -> Unit,
-  onSelect: (String) -> Unit,
+  onSelect: (JavPerformerEntity) -> Unit,
 ) {
-  var selected by remember { mutableStateOf<String?>(null) }
+  var selected by remember { mutableStateOf<JavPerformerEntity?>(null) }
   AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text(stringResource(R.string.jav_performer_merge_title)) },
@@ -570,13 +575,13 @@ private fun JavPerformerMergeDialog(
             Row(
               modifier = Modifier
                 .fillMaxWidth()
-                .clickable { selected = performer.key }
+                .clickable { selected = performer }
                 .padding(vertical = 8.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
               RadioButton(
-                selected = selected == performer.key,
-                onClick = { selected = performer.key },
+                selected = selected?.key == performer.key,
+                onClick = { selected = performer },
               )
               Spacer(modifier = Modifier.width(8.dp))
               Text(text = performer.name)
