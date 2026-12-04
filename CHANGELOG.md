@@ -74,6 +74,14 @@ YouTube links can now be played through **Network → Stream Link**.
 
 You can also share videos directly from the YouTube app to mpvium, making it easier to hand off a video without manually copying its URL.
 
+## Your own JAV library
+
+The **JAV Library** is still here, now running on the 1.6.0 player. It is opt-in from **Library → JAV Library**, asks for an 18+ confirmation once, and can hide its files from the normal library so the two collections stay separate.
+
+Release codes are detected from file and folder names, then filled from JavBus, JavDB, and DMM/FANZA. Batch scrape, cover prefetch, and Chinese subtitle jobs work through the whole collection; missing subtitles can be searched and imported from the detail screen. Search, watch-state filters, six sort orders, resume progress, and long-press batch marking all remain.
+
+Watch counts and real viewing time are recorded after a minute of playback, not from file length. The **People** screen groups films by performer and shows each person's film count, watched films, plays, total time, and a scraped portrait, with a monogram fallback when no portrait exists.
+
 ## More control over your media
 
 ### Custom TV series
