@@ -29,7 +29,7 @@
 - **Decision**: Added `JavDao.deleteFiles`, `getItemsWithoutFiles`, `deleteItems`; `JavLibraryRepository` injects `StreamingArtworkStore`, calls `pruneMissingSources()`, removes missing paths from `jav_files` and `library_index`, and deletes orphan `jav_items` after `artworkStore.delete(...)`.
 - **Files**: `database/dao/JavDao.kt`, `domain/jav/JavLibraryRepository.kt`, `di/DomainModule.kt`, `app/src/test/java/app/aryan447/mpvium/domain/jav/JavLibraryPruneTest.kt`, `UNRELEASED.md`, `DEVLOG.md`.
 - **Risks**: A few dozen `File.exists()` checks run on IO per JAV load; network sources are never pruned; watch history remains by design.
-- **Verification**: PR #16 CI Build 47765041253 and Unit Tests 47765041273 passed; main Build 47766241560 and Unit Tests 47766241695 passed. Device check pending (phone locked at 0%).
+- **Verification**: PR #16 CI Build 47765041253 and Unit Tests 47765041273 passed; main Build 47766241560 and Unit Tests 47766241695 passed. On the P40 Pro the merged main build installed (`lastUpdateTime=2026-12-07 14:56:03`); opening the JAV library logged `Pruned 18 JAV metadata rows without files`, the list now shows 87 items matching the remaining MediaStore files, searching the deleted `SONE-360` returns `0 of 87`, and `SNOS-038` still renders. The missing `jav_files` rows had already been removed by the launch scan, so the load-time file prune did not log a count in this run; the orphan metadata and covers were removed by this change.
 - **Lesson**: The normal library scan prunes `library_index`, but screens that read the cached index directly (JAV, stats, performers) must reconcile missing files themselves.
 
 ## [2026-12-07 14:10] Change #29: Archive DEVLOG entries older than Change #9
