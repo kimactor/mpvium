@@ -22,6 +22,16 @@
 
 > Older entries (Change #8 and earlier): see [DEVLOG-archive/DEVLOG-2026-12-07_batch1.md](DEVLOG-archive/DEVLOG-2026-12-07_batch1.md).
 
+## [2026-12-07 15:30] Change #30: Drop JAV entries whose source file is gone
+- **Purpose**: After deleting videos outside the app, the JAV library still showed their covers and metadata. `library_index` and `jav_files` are only pruned by a full library scan (and not at all in MANUAL mode), and `jav_items` plus the cached cover files were never removed.
+- **Approach**: Check local source paths when the JAV library loads, delete rows for files that no longer exist, then remove metadata codes with no remaining files and their artwork. Keep watch sessions and playback state so statistics survive. Skip network paths (`smb://`, `http://`, `content://`) and skip the whole prune when no local source is visible, so an unmounted volume cannot wipe the library.
+- **Proposal**: Do the reconciliation in `JavLibraryRepository` because every JAV screen already funnels through `loadItems()`/`getItem()`, including MANUAL scan mode. A full-scan hook is unnecessary once the load path is covered.
+- **Decision**: Added `JavDao.deleteFiles`, `getItemsWithoutFiles`, and `deleteItems`; `JavLibraryRepository` now injects `StreamingArtworkStore` and calls `pruneMissingSources()` from `loadItems()` and `getItem()`. Missing paths are removed from both `jav_files` and `library_index` in chunks of 500; orphan `jav_items` are deleted after their `localCoverPath`, `manualCoverPath`, and `coverUrl` are passed to `artworkStore.delete`.
+- **Files**: `database/dao/JavDao.kt`, `domain/jav/JavLibraryRepository.kt`, `di/DomainModule.kt`, `app/src/test/java/app/aryan447/mpvium/domain/jav/JavLibraryPruneTest.kt`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: `File.exists()` is evaluated on the JAV load path (a few dozen paths, on IO). A deleted file's `library_index` row is removed, which is correct because the file is gone. Network sources are never pruned. Watch history for deleted videos remains in the statistics tables by design.
+- **Verification**: Pending.
+- **Lesson**: The normal library scan prunes `library_index`, but screens that read the cached index directly (JAV, stats, performers) must reconcile missing files themselves.
+
 ## [2026-12-07 14:10] Change #29: Archive DEVLOG entries older than Change #9
 - **Purpose**: DEVLOG.md grew past 64 KB (83,124 bytes, 28 entries), above the 64 KB limit.
 - **Approach**: Keep the newest entries under both limits and move the oldest eight to a dated archive file.
