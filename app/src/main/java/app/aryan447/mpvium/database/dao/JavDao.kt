@@ -43,8 +43,17 @@ interface JavDao {
   @Query("DELETE FROM jav_files WHERE path = :path")
   suspend fun deleteFile(path: String)
 
+  @Query("DELETE FROM jav_files WHERE path IN (:paths)")
+  suspend fun deleteFiles(paths: List<String>)
+
   @Query("DELETE FROM jav_files WHERE lastSeenAt < :cutoff")
   suspend fun deleteFilesNotSeenSince(cutoff: Long)
+
+  @Query("SELECT * FROM jav_items WHERE code NOT IN (SELECT DISTINCT code FROM jav_files)")
+  suspend fun getItemsWithoutFiles(): List<JavItemEntity>
+
+  @Query("DELETE FROM jav_items WHERE code IN (:codes)")
+  suspend fun deleteItems(codes: List<String>)
 
   @Transaction
   suspend fun indexFiles(
