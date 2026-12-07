@@ -27,7 +27,7 @@
 - **Decision**: Removed the per-frame `latestOnSeekTo(dragPosition, true)` calls and the now-unused `wasPlayerAlreadyPaused`/`isScrubbing` branch from `ModernPlayerControls`, and removed the unused `isSeeking` parameter. `onDragEnd` still calls `latestOnSeekTo(dragPosition, false)`, which seeks and resumes (or stays paused if the player was paused). Classic layout is unchanged.
 - **Files**: `ui/player/controls/ModernPlayerControls.kt`, `ui/player/controls/PlayerControls.kt`, `UNRELEASED.md`, `DEVLOG.md`.
 - **Risks**: The video no longer previews frames while the finger is down; it keeps playing at the pre-drag position until release. A drag that is cancelled restores the thumb without seeking, as before. Seekbar taps, D-pad scrubbing, gesture swipes, and the Classic layout are unchanged.
-- **Verification**: Pending.
+- **Verification**: PR #15 CI Build 47754806845 (6m21s) and Unit Tests 47754806847 (3m23s) passed; the CI APK is 104,479,732 bytes. On the P40 Pro, an 8 s drag on SONE-614 (3.79 GB, 1080p) now keeps the presented frame interval at 33.7 ms (max 34.6 ms, zero gaps over 50 ms) for the whole drag, sends exactly one `event: seek` on release, and shows a single 118 ms gap while the seek lands; playback is back at 33.7 ms within 6 s. The same drag before the change produced 18 seeks and an 84.4 ms median (about 12 fps). A seekbar tap sends one seek and keeps playing (PlaybackState 3). A 3 s drag while paused sends one seek, stays paused at 6,212,000 ms, and resumes with PlaybackState 3. `lastanr` still reports no ANR since boot, and logcat has no `FATAL EXCEPTION` or `ANR in`.
 - **Lesson**: Conflating seek requests is not enough when `MPVLib.command("seek")` returns immediately: the worker still restarts the decoder every throttle tick. Pace seeks by user intent (release), not by a timer.
 
 ## [2026-12-07 12:00] Change #27: Read decoder diagnostics off the main thread on file load
@@ -37,7 +37,7 @@
 - **Decision**: Pending.
 - **Files**: `ui/player/PlayerActivity.kt`, `UNRELEASED.md`, `DEVLOG.md`.
 - **Risks**: The log line now appears a few milliseconds later and after other file-loaded work. No playback behavior changes.
-- **Verification**: Pending.
+- **Verification**: PR #15 CI Build 47754806845 (6m21s) and Unit Tests 47754806847 (3m23s) passed. On the P40 Pro, launching HMN-915 still logged `Playback started - Decoder Diagnostics: configured=HWPlus, hwdec=mediacodec,mediacodec-copy,no, hwdec-current=mediacodec, video-codec=H.264 ...` at 13:15:43.064, 37 ms after `event: file-loaded`, now from the IO coroutine. No FATAL/ANR lines.
 - **Lesson**: `file-loaded` is not a safe point for blocking property reads; the mpv core is still initializing the decoder chain.
 
 ## [2026-12-04 15:40] Change #26: Browse JAV studios, series, genres, and library statistics

@@ -12,7 +12,7 @@
 
 ### Changed
 
-- Dragging the seekbar now commits one seek when you release it, so the video keeps playing smoothly instead of dropping frames during the drag.
+- In the Modern player, dragging the seekbar now commits one seek when you release it, so playback stays smooth instead of dropping frames during the drag.
 
 ### Fixed
 
