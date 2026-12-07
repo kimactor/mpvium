@@ -20,6 +20,16 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-12-07 13:05] Change #28: Commit Modern seekbar seeks on release instead of every drag frame
+- **Purpose**: A long seekbar drag on a large file restarted the decoder every ~84 ms. On SONE-614 (3.79 GB, 1080p) a 3 s drag produced 18 `event: seek` lines and the presented frame interval rose from 33.8 ms to 84.4 ms (about 12 fps) while the finger was down; it took about 10 s after release to return to 30 fps. The user chose commit-on-release over pause-and-preview or a lower seek rate.
+- **Approach**: Options were (a) seek only on release while the video keeps playing, (b) pause on drag start and preview like the Classic layout, (c) keep per-frame seeks and raise `SCRUB_SEEK_THROTTLE_MS` from 80 ms to ~250 ms. (a) removes the decoder churn entirely and keeps playback smooth; (b) still restarts the decoder per preview frame; (c) only reduces the frequency of the same stall.
+- **Proposal**: Keep `dragPosition` local to the seekbar for the thumb and timers, drop the scrubbing `onSeekTo` calls from `onDragStart`/`onDrag`, and send one non-scrubbing seek from `onDragEnd`. Taps and D-pad seeks already go through single non-scrubbing calls.
+- **Decision**: Removed the per-frame `latestOnSeekTo(dragPosition, true)` calls and the now-unused `wasPlayerAlreadyPaused`/`isScrubbing` branch from `ModernPlayerControls`, and removed the unused `isSeeking` parameter. `onDragEnd` still calls `latestOnSeekTo(dragPosition, false)`, which seeks and resumes (or stays paused if the player was paused). Classic layout is unchanged.
+- **Files**: `ui/player/controls/ModernPlayerControls.kt`, `ui/player/controls/PlayerControls.kt`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: The video no longer previews frames while the finger is down; it keeps playing at the pre-drag position until release. A drag that is cancelled restores the thumb without seeking, as before. Seekbar taps, D-pad scrubbing, gesture swipes, and the Classic layout are unchanged.
+- **Verification**: Pending.
+- **Lesson**: Conflating seek requests is not enough when `MPVLib.command("seek")` returns immediately: the worker still restarts the decoder every throttle tick. Pace seeks by user intent (release), not by a timer.
+
 ## [2026-12-07 12:00] Change #27: Read decoder diagnostics off the main thread on file load
 - **Purpose**: `PlayerActivity.handleFileLoaded()` ran three blocking `MPVLib.getPropertyString` calls (`hwdec`, `hwdec-current`, `video-codec`) on the main thread. The upstream 1.6.0 preview added this log line; it runs exactly when the demuxer/decoder starts, which is also when the user may start dragging the seekbar. The user reported seekbar freezes on large files after updating to 1.6.0, so the main-thread read must go even though the measured cost on HMN-915 was only ~35 ms.
 - **Approach**: Keep the diagnostic log but perform the three property reads in an IO coroutine. The values are informational only, so no ordering or state depends on them. Alternatives considered: removing the log (loses support data) or reading cached flows (they may not have emitted yet at `file-loaded`).

@@ -12,6 +12,8 @@
 
 ### Changed
 
+- Dragging the seekbar now commits one seek when you release it, so the video keeps playing smoothly instead of dropping frames during the drag.
+
 ### Fixed
 
 - One JAV performer scraped under several names no longer appears as separate people with split stats.

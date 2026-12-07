@@ -167,7 +167,6 @@ fun ModernPlayerControls(
   activity: PlayerActivity,
   controlsShown: Boolean,
   areControlsLocked: Boolean,
-  isSeeking: Boolean,
   onSeekingChanged: (Boolean) -> Unit,
   resetControlsTimestamp: () -> Unit,
   paused: Boolean,
@@ -576,7 +575,6 @@ fun ModernPlayerControls(
         }
 
         // Seekbar track and timers
-        var wasPlayerAlreadyPaused by remember { mutableStateOf(false) }
         ModernSeekbarSection(
           position = position,
           duration = duration,
@@ -585,13 +583,12 @@ fun ModernPlayerControls(
           isPaused = paused,
           onSeekTo = { target, isScrubbing ->
             resetControlsTimestamp()
-            if (isScrubbing) {
-              if (!isSeeking) {
-                wasPlayerAlreadyPaused = paused
-              }
-              viewModel.seekTo(target.roundToInt(), isScrubbing = true)
-            } else {
-              if (wasPlayerAlreadyPaused || paused) {
+            // The thumb follows the finger locally; commit the seek once on
+            // release. Seeking on every drag frame restarts the decoder and
+            // drops large-file playback to roughly 12 fps while the finger is
+            // down (18 seeks in a 3 s drag on SONE-614).
+            if (!isScrubbing) {
+              if (paused) {
                 viewModel.seekTo(target.roundToInt(), isScrubbing = false)
               } else {
                 viewModel.seekToAndResume(target.roundToInt())
@@ -1706,7 +1703,6 @@ fun ModernSeekbarTrack(
             scrubTier = 0
             dragPosition = dragAnchor
             latestOnDragPositionChange(dragPosition)
-            latestOnSeekTo(dragPosition, true)
           },
           onDragEnd = {
             isDragging = false
@@ -1734,7 +1730,6 @@ fun ModernSeekbarTrack(
             dragPosition = ((anchorFraction + deltaFraction) * currDuration.toDouble())
               .toFloat().coerceIn(0f, currDuration)
             latestOnDragPositionChange(dragPosition)
-            latestOnSeekTo(dragPosition, true)
           }
         )
       },
