@@ -868,7 +868,6 @@ fun PlayerControls(
             activity = activity,
             controlsShown = if (isModern) controlsShown else (controlsShown && !areSlidersShown),
             areControlsLocked = areControlsLocked,
-            isSeeking = isSeeking,
             onSeekingChanged = { isSeeking = it },
             resetControlsTimestamp = { resetControlsTimestamp = System.currentTimeMillis() },
             paused = paused == true,

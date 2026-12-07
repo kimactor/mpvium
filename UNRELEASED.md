@@ -12,6 +12,9 @@
 
 ### Changed
 
+- In the Modern player, dragging the seekbar now commits one seek when you release it, so playback stays smooth instead of dropping frames during the drag.
+
 ### Fixed
 
 - One JAV performer scraped under several names no longer appears as separate people with split stats.
+- Starting a large video no longer risks a player UI stall while the decoder initializes.
