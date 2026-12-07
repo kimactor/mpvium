@@ -2000,10 +2000,15 @@ class PlayerActivity :
     startBackgroundPlayback()
 
     val configuredDecoder = decoderPreferences.effectiveDefaultDecoder(app.aryan447.mpvium.utils.DeviceUtils.isTv(this))
-    val activeHwdec = MPVLib.getPropertyString("hwdec")
-    val hwdecCurrent = MPVLib.getPropertyString("hwdec-current")
-    val videoCodec = MPVLib.getPropertyString("video-codec")
-    Log.i(TAG, "Playback started - Decoder Diagnostics: configured=${configuredDecoder.name}, hwdec=$activeHwdec, hwdec-current=$hwdecCurrent, video-codec=$videoCodec")
+    // Blocking mpv reads must stay off the main thread: `file-loaded` fires
+    // while the demuxer/decoder is still initializing, and these diagnostics
+    // are informational only.
+    lifecycleScope.launch(Dispatchers.IO) {
+      val activeHwdec = MPVLib.getPropertyString("hwdec")
+      val hwdecCurrent = MPVLib.getPropertyString("hwdec-current")
+      val videoCodec = MPVLib.getPropertyString("video-codec")
+      Log.i(TAG, "Playback started - Decoder Diagnostics: configured=${configuredDecoder.name}, hwdec=$activeHwdec, hwdec-current=$hwdecCurrent, video-codec=$videoCodec")
+    }
 
     val ytAudioUrl = pendingYouTubeAudioUrl
     pendingYouTubeAudioUrl = null

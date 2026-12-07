@@ -20,6 +20,16 @@
 >
 > Older entries: see DEVLOG-archive/ (once archiving starts).
 
+## [2026-12-07 12:00] Change #27: Read decoder diagnostics off the main thread on file load
+- **Purpose**: `PlayerActivity.handleFileLoaded()` ran three blocking `MPVLib.getPropertyString` calls (`hwdec`, `hwdec-current`, `video-codec`) on the main thread. The upstream 1.6.0 preview added this log line; it runs exactly when the demuxer/decoder starts, which is also when the user may start dragging the seekbar. The user reported seekbar freezes on large files after updating to 1.6.0, so the main-thread read must go even though the measured cost on HMN-915 was only ~35 ms.
+- **Approach**: Keep the diagnostic log but perform the three property reads in an IO coroutine. The values are informational only, so no ordering or state depends on them. Alternatives considered: removing the log (loses support data) or reading cached flows (they may not have emitted yet at `file-loaded`).
+- **Proposal**: Move the reads into `lifecycleScope.launch(Dispatchers.IO)`, keeping the same message and fields.
+- **Decision**: Pending.
+- **Files**: `ui/player/PlayerActivity.kt`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: The log line now appears a few milliseconds later and after other file-loaded work. No playback behavior changes.
+- **Verification**: Pending.
+- **Lesson**: `file-loaded` is not a safe point for blocking property reads; the mpv core is still initializing the decoder chain.
+
 ## [2026-12-04 15:40] Change #26: Browse JAV studios, series, genres, and library statistics
 - **Purpose**: The JAV library could only be searched and sorted as one flat list. Studio, label, series, director, and genre were visible on a detail page but could not be opened as collections, and there was no JAV-specific view of watch time or top performers.
 - **Approach**: Derive entity indexes from the existing `jav_items` columns and genres JSON, so no schema change is needed. Reuse the detail chips as navigation into one generic entity screen, add a browse index for all values, and compute totals plus top lists from the same items and `watch_sessions` rows. Keep the statistics screen separate from the general Insights screen so 18+ content does not leak into everyday library statistics.

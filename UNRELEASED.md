@@ -15,3 +15,4 @@
 ### Fixed
 
 - One JAV performer scraped under several names no longer appears as separate people with split stats.
+- Starting a large video no longer risks a player UI stall while the decoder initializes.
