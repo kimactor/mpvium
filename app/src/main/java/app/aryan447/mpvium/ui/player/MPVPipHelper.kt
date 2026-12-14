@@ -13,12 +13,16 @@ import android.os.Build
 import android.util.Log
 import android.util.Rational
 import androidx.annotation.DrawableRes
-import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import app.aryan447.mpvium.R
 import app.aryan447.mpvium.preferences.PlayerPreferences
 import `is`.xyz.mpv.MPVLib
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import kotlin.math.roundToInt
 
 private const val PIP_INTENTS_FILTER = "pip_action"
 private const val PIP_INTENT_ACTION = "pip_action_code"
@@ -28,7 +32,7 @@ private const val PIP_REWIND = 3
 private const val PIP_FORWARD = 4
 
 class MPVPipHelper(
-  private val activity: AppCompatActivity,
+  private val activity: PlayerActivity,
   private val mpvView: MPVView,
 ) : KoinComponent {
   private val playerPreferences: PlayerPreferences by inject()
@@ -50,17 +54,22 @@ class MPVPipHelper(
           context: Context?,
           intent: Intent?,
         ) {
-          // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
-          val duration = MPVLib.getPropertyInt("duration") ?: 0
-          val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
-          val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
-          when (intent?.getIntExtra(PIP_INTENT_ACTION, 0)) {
-            PIP_PLAY -> MPVLib.setPropertyBoolean("pause", false)
-            PIP_PAUSE -> MPVLib.setPropertyBoolean("pause", true)
-            PIP_REWIND -> MPVLib.command("seek", "-10", seekMode)
-            PIP_FORWARD -> MPVLib.command("seek", "10", seekMode)
+          val action = intent?.getIntExtra(PIP_INTENT_ACTION, 0) ?: return
+          activity.lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+              // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
+              val duration = MPVLib.getPropertyInt("duration") ?: 0
+              val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
+              val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
+              when (action) {
+                PIP_PLAY -> MPVLib.setPropertyBoolean("pause", false)
+                PIP_PAUSE -> MPVLib.setPropertyBoolean("pause", true)
+                PIP_REWIND -> MPVLib.command("seek", "-10", seekMode)
+                PIP_FORWARD -> MPVLib.command("seek", "10", seekMode)
+              }
+            }
+            withContext(Dispatchers.Main) { updatePictureInPictureParams() }
           }
-          updatePictureInPictureParams()
         }
       }
 
@@ -103,12 +112,9 @@ class MPVPipHelper(
       }.build()
 
   private fun getVideoAspectRatio(): Rational? {
-    val width = MPVLib.getPropertyInt("video-out-params/dw") ?: 0
-    val height = MPVLib.getPropertyInt("video-out-params/dh") ?: 0
-
-    if (width == 0 || height == 0) return null
-
-    return Rational(width, height).takeIf { it.toFloat() in 0.5f..2.39f }
+    val aspect = activity.cachedVideoAspect() ?: return null
+    if (aspect <= 0.0) return null
+    return Rational((aspect * 1000).roundToInt(), 1000).takeIf { it.toFloat() in 0.5f..2.39f }
   }
 
   private fun calculateSourceRect(aspectRatio: Rational): Rect {

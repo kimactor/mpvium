@@ -1173,4 +1173,5 @@
   <string name="jav_batch_start_subtitles">Complete Chinese subtitles</string>
   <string name="jav_batch_subtitle_result">Subtitles: %1$d saved, %2$d failed, %3$d already present</string>
   <string name="jav_batch_subtitle_all">Every JAV item already has a Chinese subtitle</string>
+  <string name="player_unresponsive_restarting">Player stopped responding. Restarting…</string>
 </resources>

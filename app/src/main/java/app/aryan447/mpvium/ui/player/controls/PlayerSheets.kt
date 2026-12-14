@@ -150,10 +150,12 @@ fun PlayerSheets(
           track.externalFilename?.let(viewModel::externalSubtitleLabelFor)
         },
         onForgetSubtitleSettings = {
-          val mediaTitle = viewModel.currentMediaTitle.ifBlank { MPVLib.getPropertyString("media-title") ?: "" }
-          val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
-          val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
           coroutineScope.launch(Dispatchers.IO) {
+            val mediaTitle = viewModel.currentMediaTitle.ifBlank {
+              MPVLib.getPropertyString("media-title") ?: ""
+            }
+            val filePath = viewModel.currentFilePath ?: MPVLib.getPropertyString("path")
+            val key = subtitleProfileRepository.resolveKey(mediaTitle, filePath)
             subtitleProfileRepository.deleteProfile(key)
             val defaultPos = subtitlesPreferences.subPos.get()
             val defaultScale = subtitlesPreferences.subScale.get()

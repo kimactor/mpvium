@@ -22,6 +22,7 @@ import `is`.xyz.mpv.KeyMapping
 import `is`.xyz.mpv.MPVLib
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 import kotlin.reflect.KProperty
 
@@ -43,13 +44,38 @@ class MPVView(
   var isSurfaceReady = false
     private set
 
+  /**
+   * Surface property writes are serialized on this daemon thread. When mpv's
+   * core is wedged (Huawei audio HAL spin) a synchronous
+   * MPVLib.setPropertyString("android-surface-size") from
+   * SurfaceHolder.Callback blocks the main thread and ANRs the activity.
+   */
+  private val surfacePropsExecutor = Executors.newSingleThreadExecutor { runnable ->
+    Thread(runnable, "mpv-surface-props").apply { isDaemon = true }
+  }
+
+  @Volatile
+  private var pendingSurfaceSize: String? = null
+
+  override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+    if (MpvCoreHealth.isWedged) return
+    pendingSurfaceSize = "${width}x$height"
+    surfacePropsExecutor.execute {
+      val size = pendingSurfaceSize ?: return@execute
+      pendingSurfaceSize = null
+      runCatching { MPVLib.setPropertyString("android-surface-size", size) }
+    }
+  }
+
   override fun surfaceCreated(holder: SurfaceHolder) {
-    super.surfaceCreated(holder)
     isSurfaceReady = true
+    if (MpvCoreHealth.isWedged) return
+    super.surfaceCreated(holder)
   }
 
   override fun surfaceDestroyed(holder: SurfaceHolder) {
     isSurfaceReady = false
+    if (MpvCoreHealth.isWedged) return
     super.surfaceDestroyed(holder)
   }
 

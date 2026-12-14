@@ -239,7 +239,7 @@ object SubtitleOps : KoinComponent {
         )
     if (ordered.isEmpty()) return
     val selectedIndex = ordered.indexOfFirst { JavSubtitleMatcher.isChineseName(it.name) }.takeIf { it >= 0 } ?: 0
-    withContext(Dispatchers.Main) {
+    withContext(Dispatchers.IO) {
       ordered.forEachIndexed { index, subtitle ->
         val flag = if (index == selectedIndex) "select" else "auto"
         MPVLib.command("sub-add", subtitle.absolutePath, flag, subtitle.name)
@@ -264,7 +264,7 @@ object SubtitleOps : KoinComponent {
       } ?: emptyList()
 
     if (subtitles.isNotEmpty()) {
-      withContext(Dispatchers.Main) {
+      withContext(Dispatchers.IO) {
         subtitles.forEachIndexed { index, subtitle ->
           // MPV command format: sub-add <url> [<flags> [<title>]]
           // Use "select" for the first autoloaded subtitle so it is enabled by default
