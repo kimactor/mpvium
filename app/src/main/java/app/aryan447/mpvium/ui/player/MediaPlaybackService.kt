@@ -133,11 +133,9 @@ class MediaPlaybackService :
   ): Int {
     Log.d(TAG, "Service starting with startId: $startId")
 
-    // Handle media button events
+    // Read intent extras first: pure Intent reads never block, and the first
+    // notification should already carry the right title.
     intent?.let {
-      MediaButtonReceiver.handleIntent(mediaSession, it)
-
-      // Get media info from intent extras if available
       val title = it.getStringExtra("media_title")
       val artist = it.getStringExtra("media_artist")
 
@@ -148,16 +146,35 @@ class MediaPlaybackService :
       }
     }
 
-    // Fallback: Read current state from MPV if not provided via intent
-    if (mediaTitle.isBlank()) {
-      mediaTitle = MPVLib.getPropertyString("media-title") ?: ""
-      mediaArtist = MPVLib.getPropertyString("metadata/artist") ?: ""
+    // Go foreground before anything else. The system kills the app when a
+    // service started with startForegroundService() does not call
+    // startForeground() within the timeout, and mpv property reads can hang
+    // for tens of seconds while the mpv core is busy (device logs, Dec 2026).
+    // buildNotification() only touches in-memory state and PendingIntents.
+    startAsForeground()
+
+    // Media-button handling and the mpv state fallback can block on mpv, so
+    // they run off the service-execution clock instead of the main thread.
+    serviceScope.launch {
+      runCatching {
+        if (intent != null) {
+          MediaButtonReceiver.handleIntent(mediaSession, intent)
+        }
+        // Fallback: read current state from MPV if not provided via intent
+        if (mediaTitle.isBlank()) {
+          mediaTitle = MPVLib.getPropertyString("media-title") ?: ""
+          mediaArtist = MPVLib.getPropertyString("metadata/artist") ?: ""
+        }
+        paused = MPVLib.getPropertyBoolean("pause") == true
+      }
+      requestMediaSessionUpdate(force = true)
     }
 
-    paused = MPVLib.getPropertyBoolean("pause") == true
+    // Return START_NOT_STICKY so service doesn't restart if killed
+    return START_NOT_STICKY
+  }
 
-    requestMediaSessionUpdate(force = true)
-
+  private fun startAsForeground() {
     // Always start as foreground service with notification (like YouTube)
     try {
       val type =
@@ -173,9 +190,6 @@ class MediaPlaybackService :
     } catch (e: Exception) {
       Log.e(TAG, "Error starting foreground service", e)
     }
-
-    // Return START_NOT_STICKY so service doesn't restart if killed
-    return START_NOT_STICKY
   }
 
   override fun onGetRoot(
