@@ -800,6 +800,7 @@
   <string name="no_playlists_found_message">尝试其他搜索词</string>
   <string name="playback_failed_next">播放 %s 失败。正在播放下一个…</string>
   <string name="playback_failed_all">无法播放播放列表中的视频。</string>
+  <string name="playback_source_unavailable">视频文件不存在或无法读取。</string>
   <string name="clear_search">清除搜索</string>
   <string name="pref_appearance_show_detail_poster_title">在详情页显示海报</string>
   <string name="pref_appearance_show_detail_poster_summary">在电影和剧集详情页显示海报或背景图</string>

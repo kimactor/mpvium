@@ -1,11 +1,14 @@
 package app.aryan447.mpvium.utils.media
 
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import app.aryan447.mpvium.BuildConfig
+import app.aryan447.mpvium.R
 import app.aryan447.mpvium.domain.media.model.Video
 import app.aryan447.mpvium.ui.player.PlayerActivity
 import app.aryan447.mpvium.utils.history.RecentlyPlayedOps
@@ -56,7 +59,16 @@ object MediaUtils {
     val uri =
       when (source) {
         is Video -> {
-          val intent = Intent(Intent.ACTION_VIEW, source.uri)
+          val playableUri = resolvePlayableUri(source, context)
+          if (playableUri == null) {
+            android.widget.Toast.makeText(
+              context,
+              R.string.playback_source_unavailable,
+              android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+          }
+          val intent = Intent(Intent.ACTION_VIEW, playableUri)
           intent.setClass(context, PlayerActivity::class.java)
           intent.putExtra("internal_launch", true) // Enables subtitle autoload
           launchSource?.let { intent.putExtra("launch_source", it) }
@@ -103,6 +115,74 @@ object MediaUtils {
     launchSource?.let { intent.putExtra("launch_source", it) }
     mediaCode?.takeIf { it.isNotBlank() }?.let { intent.putExtra("media_code", it) }
     context.startActivity(intent)
+  }
+
+  /**
+   * Verifies that a library [Video] still points at a playable source.
+   *
+   * The library index stores the MediaStore id captured at scan time. When a
+   * file moves, is re-indexed, or the media store is rebuilt, that id goes
+   * stale and the player would open a dead `content://media/...` URI into a
+   * silent black screen. Re-resolve the current row for the file path before
+   * launching, and fall back to the raw file when it is no longer indexed.
+   *
+   * @return a URI [PlayerActivity] can play, or null when the source is gone
+   */
+  private fun resolvePlayableUri(video: Video, context: Context): Uri? {
+    val uri = video.uri
+    // Only MediaStore ids go stale; SAF, file, and network URIs stay as-is.
+    if (uri.scheme != "content" || uri.authority != "media") return uri
+    val mediaId = uri.lastPathSegment?.toLongOrNull() ?: return uri
+
+    val rowAlive =
+      runCatching {
+        context.contentResolver
+          .query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)
+          ?.use { it.count > 0 }
+      }.getOrNull()
+    // Alive, or the provider hiccups: keep the stored URI.
+    if (rowAlive != false) return uri
+
+    // The row is gone. The file may still exist under a new MediaStore id.
+    val reResolved =
+      runCatching {
+        context.contentResolver
+          .query(
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.DATA} = ?",
+            arrayOf(video.path),
+            null,
+          )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+              ContentUris.withAppendedId(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                cursor.getLong(0),
+              )
+            } else {
+              null
+            }
+          }
+      }.getOrNull()
+    if (reResolved != null) {
+      android.util.Log.w(
+        "MediaUtils",
+        "MediaStore id $mediaId is stale for ${video.path}; re-resolved to $reResolved",
+      )
+      return reResolved
+    }
+
+    // Not indexed anymore: play the raw file when it is still on disk.
+    if (video.path.startsWith("/") && File(video.path).exists()) {
+      android.util.Log.w("MediaUtils", "No MediaStore row for ${video.path}; using file URI")
+      return Uri.fromFile(File(video.path))
+    }
+
+    android.util.Log.e(
+      "MediaUtils",
+      "No playable source for ${video.displayName} at ${video.path}",
+    )
+    return null
   }
 
   /**

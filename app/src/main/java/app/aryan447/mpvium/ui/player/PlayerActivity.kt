@@ -496,17 +496,26 @@ class PlayerActivity :
       }
     }
 
-    getPlayableUri(intent)?.let { uri ->
+    val playableUri = getPlayableUri(intent)
+    if (playableUri != null) {
       applyDecoderOptionsBeforeLoadfile()
-      if (YouTubeExtractor.isYouTubeUrl(uri)) {
-        resolveAndPlayYouTube(uri, isInitialPlay = true)
+      if (YouTubeExtractor.isYouTubeUrl(playableUri)) {
+        resolveAndPlayYouTube(playableUri, isInitialPlay = true)
       } else {
         youtubeResolveJob?.cancel()
         pendingYouTubeAudioUrl = null
         isCurrentStreamYouTube = false
-        applySeekCacheOptionsBeforeLoadfile(uri)
-        player.playFile(uri)
+        applySeekCacheOptionsBeforeLoadfile(playableUri)
+        player.playFile(playableUri)
       }
+    } else if (playlistId == null && intentCarriesMediaSource(intent)) {
+      // The intent carried a media source that could not be resolved: a stale
+      // MediaStore id, or a file that moved or was deleted. Tell the user
+      // instead of leaving a silent black screen. Playlist-only launches carry
+      // no media source and keep loading from the database as before.
+      Log.e(TAG, "Could not resolve a playable source from intent: ${extractUriFromIntent(intent)}")
+      Toast.makeText(this, R.string.playback_source_unavailable, Toast.LENGTH_LONG).show()
+      finish()
     }
 
     // Only set orientation immediately if NOT in Video mode
@@ -1694,6 +1703,17 @@ class PlayerActivity :
       uri
     }
   }
+
+  /**
+   * True when the intent carries a media source the player is expected to
+   * play: a data URI, an EXTRA_STREAM uri, shared text, or a "uri" extra.
+   * Launches that carry none of these (playlist-only) resolve to false.
+   */
+  private fun intentCarriesMediaSource(intent: Intent): Boolean =
+    intent.data != null ||
+      intent.hasExtra(Intent.EXTRA_STREAM) ||
+      intent.getStringExtra("uri") != null ||
+      intent.type?.startsWith("text/") == true
 
   /**
    * Handles device configuration changes.
