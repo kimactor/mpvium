@@ -37,6 +37,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.documentfile.provider.DocumentFile
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import app.aryan447.mpvium.R
 import app.aryan447.mpvium.database.entities.PlaybackStateEntity
@@ -373,9 +374,13 @@ class PlayerActivity :
 
         AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
           // Lower volume temporarily
-          MPVLib.command("multiply", "volume", "0.5")
+          lifecycleScope.launch(Dispatchers.IO) {
+            runCatching { MPVLib.command("multiply", "volume", "0.5") }
+          }
           restoreAudioFocus = {
-            MPVLib.command("multiply", "volume", "2")
+            lifecycleScope.launch(Dispatchers.IO) {
+              runCatching { MPVLib.command("multiply", "volume", "2") }
+            }
           }
         }
 
@@ -822,6 +827,23 @@ class PlayerActivity :
       restoreAudioFocus = {}
     }
   }
+
+  override fun onPlayerUnresponsive() {
+    if (isFinishing || isDestroyed) return
+    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+      Log.w(TAG, "MPV core unresponsive while not resumed; skipping restart")
+      return
+    }
+    Log.e(TAG, "MPV core unresponsive; restarting the process")
+    Toast.makeText(this, R.string.player_unresponsive_restarting, Toast.LENGTH_SHORT).show()
+    lifecycleScope.launch {
+      delay(800)
+      android.os.Process.killProcess(android.os.Process.myPid())
+    }
+  }
+
+  /** Cached video aspect from the property flow; never blocks on mpv. */
+  internal fun cachedVideoAspect(): Double? = viewModel.videoOutAspect.value
 
   private fun cleanupAudio() {
     abandonAudioFocus()
@@ -1393,7 +1415,9 @@ class PlayerActivity :
     if (extras == null) return
 
     extras.getInt("position", POSITION_NOT_SET).takeIf { it != POSITION_NOT_SET }?.let {
-      MPVLib.setPropertyInt("time-pos", it / MILLISECONDS_TO_SECONDS)
+      lifecycleScope.launch(Dispatchers.IO) {
+        runCatching { MPVLib.setPropertyInt("time-pos", it / MILLISECONDS_TO_SECONDS) }
+      }
     }
 
     addSubtitlesFromExtras(extras)
@@ -1455,7 +1479,10 @@ class PlayerActivity :
       if (headers.isEmpty()) return@let
 
       if (headers[0].startsWith("User-Agent", ignoreCase = true)) {
-        MPVLib.setPropertyString("user-agent", headers[1])
+        val userAgent = headers[1]
+        lifecycleScope.launch(Dispatchers.IO) {
+          runCatching { MPVLib.setPropertyString("user-agent", userAgent) }
+        }
       }
 
       if (headers.size > 2) {
@@ -1476,7 +1503,9 @@ class PlayerActivity :
         .map { "${it.key}: ${it.value.replace(",", "\\,")}" }
         .joinToString(",")
 
-      MPVLib.setPropertyString("http-header-fields", headersString)
+      lifecycleScope.launch(Dispatchers.IO) {
+        runCatching { MPVLib.setPropertyString("http-header-fields", headersString) }
+      }
       Log.d(TAG, "Set HTTP headers: $headersString")
     }
   }
@@ -1504,7 +1533,9 @@ class PlayerActivity :
         .map { "${it.key}: ${it.value.replace(",", "\\,")}" }
         .joinToString(",")
 
-      MPVLib.setPropertyString("http-header-fields", headersString)
+      lifecycleScope.launch(Dispatchers.IO) {
+        runCatching { MPVLib.setPropertyString("http-header-fields", headersString) }
+      }
       Log.d(TAG, "Set HTTP headers for playlist item: $headersString")
     }
   }
@@ -1758,7 +1789,7 @@ class PlayerActivity :
         // Safety check: don't access MPV during cleanup
         if (!mpvInitialized || player.isExiting || isFinishing) return
 
-        val aspect = player.getVideoOutAspect()
+        val aspect = viewModel.videoOutAspect.value
         Log.d(TAG, "Video dimension changed: $property, aspect: $aspect")
         pipHelper.updatePictureInPictureParams()
         // Update orientation when video dimensions change (fixes Video orientation mode)
@@ -1832,7 +1863,9 @@ class PlayerActivity :
     if (isEof) {
       // Check if we should repeat the current file
       if (viewModel.shouldRepeatCurrentFile()) {
-        MPVLib.command("seek", "0", "absolute")
+        lifecycleScope.launch(Dispatchers.IO) {
+          runCatching { MPVLib.command("seek", "0", "absolute") }
+        }
         viewModel.unpause()
         return
       }
@@ -1919,17 +1952,21 @@ class PlayerActivity :
         // Safety check: don't access MPV during cleanup
         if (!mpvInitialized || player.isExiting || isFinishing) return
 
-        val aspect = player.getVideoOutAspect()
+        val aspect = value
         Log.d(TAG, "video-params/aspect changed: $aspect")
         pipHelper.updatePictureInPictureParams()
-        // Update orientation when video aspect ratio changes (fixes Video orientation mode)
-        // BUT: Don't update if aspect is being overridden (stretch/custom aspect mode)
-        // to prevent infinite orientation switching loop
-        val aspectOverride = MPVLib.getPropertyDouble("video-aspect-override") ?: -1.0
-        if (playerPreferences.orientation.get() == PlayerOrientation.Video &&
-            aspect != null &&
-            aspectOverride <= 0.0) {
-          setOrientation()
+        // The override read is a blocking mpv call; keep it off the main
+        // thread. The orientation decision runs on main once it returns.
+        lifecycleScope.launch(Dispatchers.IO) {
+          val aspectOverride = runCatching {
+            MPVLib.getPropertyDouble("video-aspect-override")
+          }.getOrNull() ?: -1.0
+          withContext(Dispatchers.Main) {
+            if (playerPreferences.orientation.get() == PlayerOrientation.Video &&
+                aspectOverride <= 0.0) {
+              setOrientation()
+            }
+          }
         }
       }
     }
@@ -2070,7 +2107,10 @@ class PlayerActivity :
       }
     }
     if (isCurrentStreamYouTube && fileName.isNotBlank()) {
-      MPVLib.setPropertyString("force-media-title", fileName)
+      val title = fileName
+      lifecycleScope.launch(Dispatchers.IO) {
+        runCatching { MPVLib.setPropertyString("force-media-title", title) }
+      }
     }
 
     // Reset AB loop values when video changes
@@ -2135,7 +2175,7 @@ class PlayerActivity :
       lifecycleScope.launch {
         kotlinx.coroutines.delay(100)
         if (mpvInitialized && !player.isExiting && !isFinishing) {
-          val aspect = player.getVideoOutAspect()
+          val aspect = viewModel.videoOutAspect.value
           Log.d(TAG, "handleFileLoaded - Video mode, aspect after delay: $aspect")
           if (aspect != null && aspect > 0) {
             setOrientation()
@@ -2148,7 +2188,10 @@ class PlayerActivity :
 
     // Don't force media-title for m3u/m3u8 streams - let MPV provide it
     if (!isCurrentStreamM3U()) {
-      MPVLib.setPropertyString("force-media-title", fileName)
+      val title = fileName
+      lifecycleScope.launch(Dispatchers.IO) {
+        runCatching { MPVLib.setPropertyString("force-media-title", title) }
+      }
       viewModel.setMediaTitle(fileName, intent.data?.path ?: intent.data?.toString())
     }
 
@@ -2195,10 +2238,15 @@ class PlayerActivity :
       }
     }
 
-    updateMediaSessionMetadata(
-      title = fileName,
-      durationMs = (MPVLib.getPropertyDouble("duration")?.times(1000))?.toLong() ?: 0L,
-    )
+    val metadataTitle = fileName
+    lifecycleScope.launch(Dispatchers.IO) {
+      val durationMs = runCatching {
+        (MPVLib.getPropertyDouble("duration")?.times(1000))?.toLong() ?: 0L
+      }.getOrDefault(0L)
+      withContext(Dispatchers.Main) {
+        updateMediaSessionMetadata(title = metadataTitle, durationMs = durationMs)
+      }
+    }
     updateMediaSessionPlaybackState(isPlaying = true)
 
     // Asynchronously fetch better filename from HTTP headers for network streams
@@ -2257,12 +2305,16 @@ class PlayerActivity :
           // The URI hash in mediaIdentifier ensures position is saved/loaded correctly even if filename changes
 
           // Update MPV title
+          MPVLib.setPropertyString("force-media-title", fileName)
+          val durationMs = runCatching {
+            (MPVLib.getPropertyDouble("duration")?.times(1000))?.toLong() ?: 0L
+          }.getOrDefault(0L)
+          val artist = runCatching { MPVLib.getPropertyString("metadata/artist") }.getOrNull() ?: ""
+          val thumbnail = runCatching { MPVLib.grabThumbnail(1080) }.getOrNull()
           withContext(Dispatchers.Main) {
-            MPVLib.setPropertyString("force-media-title", fileName)
             viewModel.setMediaTitle(fileName)
 
             // Update media session
-            val durationMs = (MPVLib.getPropertyDouble("duration")?.times(1000))?.toLong() ?: 0L
             updateMediaSessionMetadata(
               title = fileName,
               durationMs = durationMs,
@@ -2270,8 +2322,6 @@ class PlayerActivity :
 
             // Update background service if connected
             if (serviceBound && mediaPlaybackService != null) {
-              val artist = runCatching { MPVLib.getPropertyString("metadata/artist") }.getOrNull() ?: ""
-              val thumbnail = runCatching { MPVLib.grabThumbnail(1080) }.getOrNull()
               mediaPlaybackService?.setMediaInfo(title = fileName, artist = artist, thumbnail = thumbnail)
             }
           }
@@ -3074,8 +3124,9 @@ class PlayerActivity :
       when (orientationPref) {
         PlayerOrientation.Free -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
         PlayerOrientation.Video -> {
-          // For video orientation, check if aspect is available
-          val aspect = runCatching { player.getVideoOutAspect() }.getOrNull()
+          // For video orientation, use the cached property flow (never block
+          // the main thread on a JNI read while the core may be wedged).
+          val aspect = viewModel.videoOutAspect.value
           Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
           if (aspect == null || aspect <= 0.0) {
             // Aspect not available yet - wait for video-params/aspect update
@@ -3184,7 +3235,9 @@ class PlayerActivity :
       }
 
       KeyEvent.KEYCODE_VOLUME_MUTE -> {
-        MPVLib.command("cycle", "mute")
+        lifecycleScope.launch(Dispatchers.IO) {
+          runCatching { MPVLib.command("cycle", "mute") }
+        }
         return true
       }
 
@@ -3453,10 +3506,9 @@ class PlayerActivity :
       override fun onSkipToPrevious() { runOnUiThread { playPrevious() } }
     }
 
-    // Get media info before starting service
-    val artist = viewModel.audioArtist.value.ifBlank {
-      runCatching { MPVLib.getPropertyString("metadata/artist") }.getOrNull() ?: ""
-    }
+    // Get media info before starting service. The service reads the mpv
+    // fallback asynchronously after going foreground, so do not block here.
+    val artist = viewModel.audioArtist.value
     val albumArtUri = viewModel.audioArtUri.value
     val album = viewModel.audioAlbum.value
     val albumKey = if (album.isNotBlank() || artist.isNotBlank()) {
@@ -3473,7 +3525,7 @@ class PlayerActivity :
     } else if (albumKey.isNotBlank()) {
       audioArtworkStore.getFromMemory(albumKey, 512)
     } else null
-    val thumbnail = albumArtBitmap ?: runCatching { MPVLib.grabThumbnail(1080) }.getOrNull()
+    val thumbnail = albumArtBitmap
 
     // Pass media info via intent extras
     val intent = Intent(this, MediaPlaybackService::class.java).apply {

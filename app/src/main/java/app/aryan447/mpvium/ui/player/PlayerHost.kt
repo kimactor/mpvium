@@ -23,4 +23,7 @@ interface PlayerHost {
 
   fun requestAudioFocus(): Boolean
   fun abandonAudioFocus()
+
+  /** Called when the shared libmpv core stops responding and the session must restart. */
+  fun onPlayerUnresponsive()
 }

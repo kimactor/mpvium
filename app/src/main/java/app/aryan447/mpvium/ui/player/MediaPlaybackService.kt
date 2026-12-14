@@ -223,12 +223,12 @@ class MediaPlaybackService :
           object : MediaSessionCompat.Callback() {
             override fun onPlay() {
               Log.d(TAG, "onPlay called")
-              MPVLib.setPropertyBoolean("pause", false)
+              serviceScope.launch { runCatching { MPVLib.setPropertyBoolean("pause", false) } }
             }
 
             override fun onPause() {
               Log.d(TAG, "onPause called")
-              MPVLib.setPropertyBoolean("pause", true)
+              serviceScope.launch { runCatching { MPVLib.setPropertyBoolean("pause", true) } }
             }
 
             override fun onStop() {
@@ -243,10 +243,14 @@ class MediaPlaybackService :
                 listener.onSkipToNext()
               } else {
                 // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
-                val duration = MPVLib.getPropertyInt("duration") ?: 0
-                val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
-                val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
-                MPVLib.command("seek", "10", seekMode)
+                serviceScope.launch {
+                  runCatching {
+                    val duration = MPVLib.getPropertyInt("duration") ?: 0
+                    val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
+                    val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
+                    MPVLib.command("seek", "10", seekMode)
+                  }
+                }
               }
             }
 
@@ -257,16 +261,20 @@ class MediaPlaybackService :
                 listener.onSkipToPrevious()
               } else {
                 // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
-                val duration = MPVLib.getPropertyInt("duration") ?: 0
-                val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
-                val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
-                MPVLib.command("seek", "-10", seekMode)
+                serviceScope.launch {
+                  runCatching {
+                    val duration = MPVLib.getPropertyInt("duration") ?: 0
+                    val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || duration < 120
+                    val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
+                    MPVLib.command("seek", "-10", seekMode)
+                  }
+                }
               }
             }
 
             override fun onSeekTo(pos: Long) {
               Log.d(TAG, "onSeekTo called: $pos")
-              MPVLib.setPropertyDouble("time-pos", pos / 1000.0)
+              serviceScope.launch { runCatching { MPVLib.setPropertyDouble("time-pos", pos / 1000.0) } }
             }
           },
         )

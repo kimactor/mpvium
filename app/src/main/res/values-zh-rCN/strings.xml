@@ -1153,4 +1153,5 @@
 <string name="collections_not_found">未找到合集</string>
 <string name="movie_studios">片厂</string>
 <string name="movie_cast">演员</string>
+  <string name="player_unresponsive_restarting">播放器无响应，正在重启…</string>
 </resources>

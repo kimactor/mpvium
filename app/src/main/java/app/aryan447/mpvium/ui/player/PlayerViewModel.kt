@@ -166,6 +166,7 @@ class PlayerViewModel(
 
   // MPV properties with efficient collection
   val paused by MPVLib.propBoolean["pause"].collectAsState(viewModelScope)
+  val pausedForCache by MPVLib.propBoolean["paused-for-cache"].collectAsState(viewModelScope)
   val pos by MPVLib.propInt["time-pos"].collectAsState(viewModelScope)
   val duration by MPVLib.propInt["duration"].collectAsState(viewModelScope)
 
@@ -274,6 +275,7 @@ class PlayerViewModel(
     viewModelScope.launch(mpvPollDispatcher) {
       while (isActive) {
         val time = MPVLib.getPropertyDouble("time-pos")?.toFloat()
+        MpvCoreHealth.markProgress()
         if (time != null) {
           val target = pendingSeekTarget
           if (target != null) {
@@ -299,6 +301,27 @@ class PlayerViewModel(
           }
         }
         delay(42) // ~24fps updates
+      }
+    }
+
+    // Watchdog for a wedged libmpv core. The prebuilt libmpv can spin on a
+    // dead AudioTrack after a Huawei audio HAL exception; every JNI call then
+    // blocks forever. The 42 ms poller stops calling markProgress() in that
+    // case, so detect it here without touching mpv and let the host restart
+    // the process instead of letting a SurfaceHolder callback ANR the UI.
+    viewModelScope.launch(Dispatchers.Default) {
+      while (isActive) {
+        delay(1_000)
+        if (MpvCoreHealth.isWedged) continue
+        val hasMedia = (duration ?: 0) > 0
+        val playing = hasMedia && paused != true && pausedForCache != true
+        if (!playing) {
+          MpvCoreHealth.reset()
+          continue
+        }
+        if (MpvCoreHealth.checkWedged()) {
+          withContext(Dispatchers.Main) { host.onPlayerUnresponsive() }
+        }
       }
     }
 
@@ -563,6 +586,7 @@ class PlayerViewModel(
   private var pendingSeekOffset: Int = 0
   private var seekCoalesceJob: Job? = null
   private var lastScrubSeekUptimeMs = 0L
+  private var lastSeekCommandUptimeMs = 0L
 
   private companion object {
     const val TAG = "PlayerViewModel"
@@ -575,6 +599,13 @@ class PlayerViewModel(
      * local UI state and the release always issues one final exact seek.
      */
     const val SCRUB_SEEK_THROTTLE_MS = 80L
+
+    /**
+     * Hard floor between any two seek commands. Rapid gesture/seekbar seeks
+     * can trigger a Huawei audio HAL exception that wedges libmpv's
+     * ao/audiotrack thread; pacing keeps the core from being hammered.
+     */
+    const val MIN_SEEK_INTERVAL_MS = 180L
 
     /**
      * Landing tolerance (seconds): on gesture release, mpv is already parked
@@ -1660,9 +1691,21 @@ class PlayerViewModel(
     if (sequence != seekSequence.get()) return false
     return seekMutex.withLock {
       if (sequence != seekSequence.get()) return@withLock false
+      paceSeekLocked()
+      if (sequence != seekSequence.get()) return@withLock false
       MPVLib.command("seek", clampedPosition.toString(), seekMode)
       true
     }
+  }
+
+  /**
+   * Enforces [MIN_SEEK_INTERVAL_MS] between seek commands. Callers must hold
+   * [seekMutex]; the delay runs on the IO worker, never on the main thread.
+   */
+  private suspend fun paceSeekLocked() {
+    val elapsed = android.os.SystemClock.uptimeMillis() - lastSeekCommandUptimeMs
+    if (elapsed < MIN_SEEK_INTERVAL_MS) delay(MIN_SEEK_INTERVAL_MS - elapsed)
+    lastSeekCommandUptimeMs = android.os.SystemClock.uptimeMillis()
   }
 
   private fun coalesceSeek(offset: Int) {
@@ -1685,14 +1728,20 @@ class PlayerViewModel(
           if (totalDuration > 0 && currentPos + toApply >= totalDuration) {
               registerSeekTarget(totalDuration.toFloat())
               // If seeking past the end, force seek to 100% absolute to ensure EOF is triggered
-              seekMutex.withLock { MPVLib.command("seek", "100", "absolute-percent+exact") }
+              seekMutex.withLock {
+                paceSeekLocked()
+                MPVLib.command("seek", "100", "absolute-percent+exact")
+              }
           } else {
               val targetPos = (currentPos + toApply).coerceIn(0, totalDuration)
               registerSeekTarget(targetPos.toFloat())
               // Use precise seeking for videos shorter than 2 minutes (120 seconds) or if preference is enabled
               val shouldUsePreciseSeeking = playerPreferences.usePreciseSeeking.get() || totalDuration < 120
               val seekMode = if (shouldUsePreciseSeeking) "relative+exact" else "relative+keyframes"
-              seekMutex.withLock { MPVLib.command("seek", toApply.toString(), seekMode) }
+              seekMutex.withLock {
+                paceSeekLocked()
+                MPVLib.command("seek", toApply.toString(), seekMode)
+              }
           }
         }
       }
