@@ -601,11 +601,12 @@ class PlayerViewModel(
     const val SCRUB_SEEK_THROTTLE_MS = 80L
 
     /**
-     * Hard floor between any two seek commands. Rapid gesture/seekbar seeks
-     * can trigger a Huawei audio HAL exception that wedges libmpv's
-     * ao/audiotrack thread; pacing keeps the core from being hammered.
+     * Hard floor between any two seek commands. Every seek resets
+     * ao/audiotrack (AudioTrack.pause + flush), and a burst of those resets is
+     * what triggers the Huawei audio HAL exception that wedges libmpv's core.
+     * One seek stays instant; only repeated seeks are paced.
      */
-    const val MIN_SEEK_INTERVAL_MS = 180L
+    const val MIN_SEEK_INTERVAL_MS = 500L
 
     /**
      * Landing tolerance (seconds): on gesture release, mpv is already parked
