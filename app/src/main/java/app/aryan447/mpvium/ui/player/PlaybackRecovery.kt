@@ -22,6 +22,9 @@ object PlaybackRecovery {
   const val EXTRA_RECOVERY = "playback_recovery"
 
   private const val PREFS = "playback_recovery"
+  private const val GUARD_PREFS = "playback_recovery_guard"
+  private const val KEY_GUARD_URI = "uri"
+  private const val KEY_GUARD_AT = "at"
   private const val KEY_PENDING = "pending"
   private const val KEY_URI = "uri"
   private const val KEY_POSITION_MS = "position_ms"
@@ -65,12 +68,14 @@ object PlaybackRecovery {
     if (uri.isNullOrBlank()) return null
 
     // Re-wedging the same video right after an auto-resume must not reopen it
-    // again; the notification stays available for a deliberate retry.
+    // again; the notification stays available for a deliberate retry. The
+    // guard lives in its own file so clearing the pending record (which the
+    // player does on open) cannot re-enable the loop.
     val now = System.currentTimeMillis()
+    val guard = guardPrefs(context)
     val autoResumed =
-      peek(context)?.let {
-        it.uri == uri && it.autoResumed && now - it.savedAtMs < REOPEN_GUARD_MS
-      } ?: false
+      guard.getString(KEY_GUARD_URI, null) == uri &&
+        now - guard.getLong(KEY_GUARD_AT, 0L) < REOPEN_GUARD_MS
 
     val snapshot =
       Snapshot(
@@ -131,6 +136,11 @@ object PlaybackRecovery {
     val snapshot = peek(context) ?: return null
     if (snapshot.autoResumed) return null
     prefs(context).edit().putBoolean(KEY_AUTO_RESUMED, true).apply()
+    guardPrefs(context)
+      .edit()
+      .putString(KEY_GUARD_URI, snapshot.uri)
+      .putLong(KEY_GUARD_AT, System.currentTimeMillis())
+      .apply()
     return snapshot
   }
 
@@ -201,4 +211,7 @@ object PlaybackRecovery {
 
   private fun prefs(context: Context) =
     context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+  private fun guardPrefs(context: Context) =
+    context.applicationContext.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
 }
