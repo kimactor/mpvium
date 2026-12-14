@@ -20,6 +20,7 @@
 - Starting a large video no longer risks a player UI stall while the decoder initializes.
 - Deleting a video outside the app now removes its JAV entry and cached cover the next time the JAV library opens.
 - Seeking in a JAV video no longer freezes the player when the audio core stalls; the player restarts instead.
+- Dragging the seekbar now pauses briefly before seeking and resumes on release, avoiding the JAV playback freeze.
 - When playback becomes unresponsive after seeking, the player no longer freezes the whole app: the back button keeps working and the player exits cleanly instead of hanging until you force-stop it.
 - Tapping a JAV library video whose file moved or was re-indexed no longer opens a silent black player: the app finds the file again when it can, and shows an error instead of a black screen when the file is truly gone.
 - Starting a video from the JAV library no longer ends with the system killing the app about ten seconds in: the playback service now posts its notification before reading player state, so a slow or wedged player can no longer trip the foreground-service timeout.

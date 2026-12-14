@@ -22,6 +22,16 @@
 
 > Older entries (Change #18 and earlier): see [DEVLOG-archive/DEVLOG-2026-12-07_batch1.md](DEVLOG-archive/DEVLOG-2026-12-07_batch1.md).
 
+## [2026-12-14 18:35] Change #35: Pause before seekbar seek and give slow seeks a grace window
+- **Purpose**: Dragging the Modern seekbar could freeze the picture and time-pos; the 3 s watchdog then restarted the process after about four seconds. The UI stayed responsive, so this was a stalled mpv core, not the earlier main-thread ANR.
+- **Approach**: Pause the AudioTrack before the release seek (the Classic layout already did this), so the seek does not race a live AudioTrack and trigger the Huawei audio HAL exception. Give the wedge watchdog a 6 s grace after any seek so a healthy slow exact seek is not killed, while a real wedge still recovers before Huawei iAware's ~13 s kill.
+- **Proposal**: Mirror the Classic pause/resume logic in Modern and log the grace window; keep tap and paused-seek behavior unchanged.
+- **Decision**: `ModernPlayerControls` pauses transiently on drag start, tracks whether the player was already paused, and seeks+resumes on release. `PlayerViewModel` records the last seek time and skips the wedge check for 6 s, logging `Seek grace active`.
+- **Files**: `ui/player/controls/ModernPlayerControls.kt`, `ui/player/PlayerViewModel.kt`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: The picture pauses while the finger is down; a real native wedge now takes about 7 s to recover (still under the 13 s system kill). Taps and seeks while paused keep their previous behavior.
+- **Verification**: PR #18 CI Build 49263523002 (6m37s) and Unit Tests 49263522701 (2m24s) passed. On the P40 Pro (`lastUpdateTime=2026-12-14 18:27:53`), one 1.2 s drag plus 10 long drags on SNOS-038 kept the same pid (19366), the position advanced after every drag, `Seek grace active` appeared once, and there were no `MPV core unresponsive`, `onAudioException`, `am_kill`, or ANR lines. A tap while playing resumed; a tap while paused stayed paused; resume worked.
+- **Lesson**: Seeking while the AudioTrack is live is the trigger; pause first, then seek.
+
 ## [2026-12-14 17:20] Change #34: Keep mpv off the main thread when the core wedges
 - **Purpose**: Seeking in a JAV video froze the UI. The 2026-12-14 15:29 ANR trace shows the main thread in `MPVLib.setPropertyString` from `BaseMPVView.surfaceChanged` while libmpv waits in `mpv_set_property` on the wedged audio output; the controls could not be clicked.
 - **Approach**: The spin is inside the vendored AAR and cannot be patched here. Remove every main-thread mpv call that can run during a wedge, make surface callbacks non-blocking, pace seeks to reduce the Huawei audio HAL trigger, and restart the process when the core stops making progress.
