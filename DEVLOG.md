@@ -22,6 +22,16 @@
 
 > Older entries (Change #18 and earlier): see [DEVLOG-archive/DEVLOG-2026-12-07_batch1.md](DEVLOG-archive/DEVLOG-2026-12-07_batch1.md).
 
+## [2026-12-14 18:58] Change #36: Rule out pause-before-seek and OpenSL ES for the audiotrack wedge
+- **Purpose**: The remaining JAV freeze is a stalled mpv core after seek: picture and time-pos stop, but the controls still work. PR #17's watchdog restarts the process, but the freeze still occurs.
+- **Approach**: Two experiments: (a) pause the AudioTrack before the seek and give the watchdog a 6 s seek grace; (b) force `ao=opensles` instead of Huawei's audiotrack.
+- **Proposal**: Test whether avoiding a live AudioTrack at seek time or changing the audio output prevents the HAL exception.
+- **Decision**: Both experiments were closed, not merged. Rapid drags with pause/grace still produced `AudioSystem onAudioException -1003` and the watchdog restarted after the grace. OpenSL ES initializes but underruns every ~1.4 s and the player activity returned to MainActivity after ~20 s. Main remains on the PR #17 watchdog.
+- **Files**: branches `codex/20261214-seek-pause-grace`, `codex/20261214-ao-opensles` (closed PRs #18/#19); no main source changes.
+- **Risks**: The native audiotrack spin remains; the app still exits and must be reopened. Pause/grace and OpenSL ES were not shipped.
+- **Verification**: Device rapid 5×250 ms drags reproduced `onAudioException -1003`/`-2103444833` with pause/grace; OpenSL ES logged `libOpenSLES ... underrun` and the player returned to MainActivity; no ANR. Main build `0268a9d` was reinstalled and plays with audiotrack.
+- **Lesson**: The Huawei audiotrack HAL fault is native; pausing before seek or switching to OpenSL ES does not fix it. The remaining options are a newer libmpv/AAR or a seamless auto-resume after the watchdog.
+
 ## [2026-12-14 17:20] Change #34: Keep mpv off the main thread when the core wedges
 - **Purpose**: Seeking in a JAV video froze the UI. The 2026-12-14 15:29 ANR trace shows the main thread in `MPVLib.setPropertyString` from `BaseMPVView.surfaceChanged` while libmpv waits in `mpv_set_property` on the wedged audio output; the controls could not be clicked.
 - **Approach**: The spin is inside the vendored AAR and cannot be patched here. Remove every main-thread mpv call that can run during a wedge, make surface callbacks non-blocking, pace seeks to reduce the Huawei audio HAL trigger, and restart the process when the core stops making progress.
