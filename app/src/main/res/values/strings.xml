@@ -1174,4 +1174,9 @@
   <string name="jav_batch_subtitle_result">Subtitles: %1$d saved, %2$d failed, %3$d already present</string>
   <string name="jav_batch_subtitle_all">Every JAV item already has a Chinese subtitle</string>
   <string name="player_unresponsive_restarting">Player stopped responding. Restarting…</string>
+  <string name="playback_recovery_channel_name">Playback recovery</string>
+  <string name="playback_recovery_channel_description">Resume a video after the player stops unexpectedly</string>
+  <string name="playback_recovery_notification_title">Playback interrupted</string>
+  <string name="playback_recovery_notification_text">Tap to resume %1$s</string>
+  <string name="playback_recovery_notification_text_generic">Tap to resume the video</string>
 </resources>

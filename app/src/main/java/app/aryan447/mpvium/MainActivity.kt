@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     handleShortcutIntent(intent)
+    resumeInterruptedPlayback(savedInstanceState, intent)
 
     PermissionUtils.setMediaAccessLauncher(mediaAccessLauncher)
 
@@ -156,6 +157,24 @@ class MainActivity : AppCompatActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     handleShortcutIntent(intent)
+  }
+
+  /**
+   * The player watchdog has to kill the process when libmpv's core wedges.
+   * Reopen the interrupted video once per interruption so tapping the icon
+   * continues where the user left off instead of showing the library.
+   */
+  private fun resumeInterruptedPlayback(
+    savedInstanceState: Bundle?,
+    intent: Intent?,
+  ) {
+    if (savedInstanceState != null) return
+    if (intent?.action != Intent.ACTION_MAIN) return
+    if (intent.hasExtra(EXTRA_TAB)) return
+
+    val snapshot = app.aryan447.mpvium.ui.player.PlaybackRecovery.takeForAutoResume(this) ?: return
+    Log.d("MainActivity", "Resuming interrupted playback at ${snapshot.positionMs} ms")
+    startActivity(app.aryan447.mpvium.ui.player.PlaybackRecovery.intent(this, snapshot))
   }
 
   private fun handleShortcutIntent(intent: Intent?) {

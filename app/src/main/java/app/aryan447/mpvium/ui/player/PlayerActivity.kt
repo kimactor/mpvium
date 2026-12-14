@@ -404,6 +404,10 @@ class PlayerActivity :
     // OPTIMIZATION: Set volume control stream so hardware buttons control media volume
     volumeControlStream = AudioManager.STREAM_MUSIC
 
+    // Reaching the player, from the notification or from the library, means the
+    // interrupted playback no longer needs a recovery entry.
+    PlaybackRecovery.clear(this)
+
     setupMPV()
     MediaPlaybackService.createNotificationChannel(this)
     setupAudio()
@@ -830,11 +834,24 @@ class PlayerActivity :
 
   override fun onPlayerUnresponsive() {
     if (isFinishing || isDestroyed) return
-    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+    // A wedged core in PiP is just as dead as one in the foreground, and the
+    // frozen window cannot recover on its own, so restart there too.
+    if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !isInPictureInPictureMode) {
       Log.w(TAG, "MPV core unresponsive while not resumed; skipping restart")
       return
     }
     Log.e(TAG, "MPV core unresponsive; restarting the process")
+
+    // The native core cannot be revived in this process, but the user should
+    // not lose the video: remember it and offer a one-tap resume after the
+    // restart. pos is the last time-pos the poller observed before the wedge.
+    runCatching {
+      val title = viewModel.currentMediaTitle.ifBlank { intent.getStringExtra("title") ?: "" }
+      PlaybackRecovery
+        .save(this, intent, (viewModel.pos ?: 0) * MILLISECONDS_TO_SECONDS, title)
+        ?.let { PlaybackRecovery.notifyInterrupted(this, it) }
+    }.onFailure { Log.w(TAG, "Could not persist playback recovery", it) }
+
     Toast.makeText(this, R.string.player_unresponsive_restarting, Toast.LENGTH_SHORT).show()
     lifecycleScope.launch {
       delay(800)

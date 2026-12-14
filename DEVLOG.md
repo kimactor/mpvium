@@ -22,6 +22,16 @@
 
 > Older entries (Change #18 and earlier): see [DEVLOG-archive/DEVLOG-2026-12-07_batch1.md](DEVLOG-archive/DEVLOG-2026-12-07_batch1.md).
 
+## [2026-12-14 19:17] Change #37: Reopen the interrupted video after a wedged-core restart
+- **Purpose**: After a seek wedges libmpv's core, the watchdog must kill the process; the user then lands in the library with the position lost. The native fault cannot be repaired from the app, so make the recovery seamless instead.
+- **Approach**: (a) Migrate to `io.github.aryan447:mpv-android-lib:0.1.1` and test whether the newer libmpv fixes the Huawei audiotrack block; (b) persist the current video and position before the watchdog kills the process, then reopen it after the restart and offer a one-tap notification.
+- **Proposal**: Test (a) first because it is the only route to newer native code. If the AO code is unchanged, ship (b) instead of a 30-file migration with no benefit for this bug.
+- **Decision**: (a) dropped after checking both builds: 0.0.3 (Sep 8 2026) and 0.1.1 (Dec 4 2026) contain the same `ao_audiotrack.c:752` reference and identical AudioTrack strings, and upstream mpv has no commits to `audio/out/ao_audiotrack.c` since 2026-08-01. The blocking call is `AudioTrack.write(WRITE_BLOCKING)` inside that unchanged file, so a newer AAR cannot fix it. (b) implemented as `PlaybackRecovery`: save on the watchdog path, post a notification, auto-reopen once on the next app launch, and clear on the next player launch. Seek pacing floor raised from 180 ms to 500 ms because every seek resets the AO (`AudioTrack.pause` + `flush`), the operation that triggers the HAL exception.
+- **Files**: `ui/player/PlaybackRecovery.kt` (new), `PlayerActivity.kt`, `MainActivity.kt`, `PlayerViewModel.kt`, `res/values/strings.xml`, `res/values-zh-rCN/strings.xml`, `UNRELEASED.md`, `DEVLOG.md`.
+- **Risks**: Auto-reopen can surprise a user who wants the library; it is limited to 10 minutes, once per interruption, and only for ACTION_MAIN launches. Recovery is not saved for background playback or user-initiated exits. Seek pacing adds latency only to repeated seeks.
+- **Verification**: `git diff --check` clean; CI and device verification pending.
+- **Lesson**: Before proposing a library migration as a fix, diff the implicated native source between the two builds. The premise "newer libmpv fixes it" was wrong and would have cost a large migration.
+
 ## [2026-12-14 18:58] Change #36: Rule out pause-before-seek and OpenSL ES for the audiotrack wedge
 - **Purpose**: The remaining JAV freeze is a stalled mpv core after seek: picture and time-pos stop, but the controls still work. PR #17's watchdog restarts the process, but the freeze still occurs.
 - **Approach**: Two experiments: (a) pause the AudioTrack before the seek and give the watchdog a 6 s seek grace; (b) force `ao=opensles` instead of Huawei's audiotrack.

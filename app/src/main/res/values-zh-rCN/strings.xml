@@ -1154,4 +1154,9 @@
 <string name="movie_studios">片厂</string>
 <string name="movie_cast">演员</string>
   <string name="player_unresponsive_restarting">播放器无响应，正在重启…</string>
+  <string name="playback_recovery_channel_name">播放恢复</string>
+  <string name="playback_recovery_channel_description">播放器意外停止后恢复视频</string>
+  <string name="playback_recovery_notification_title">播放已中断</string>
+  <string name="playback_recovery_notification_text">点按继续播放 %1$s</string>
+  <string name="playback_recovery_notification_text_generic">点按继续播放视频</string>
 </resources>
