@@ -843,7 +843,7 @@ class PlayerActivity :
   }
 
   /** Cached video aspect from the property flow; never blocks on mpv. */
-  internal fun cachedVideoAspect(): Double? = viewModel.videoOutAspect.value
+  internal fun cachedVideoAspect(): Double? = viewModel.videoOutAspect
 
   private fun cleanupAudio() {
     abandonAudioFocus()
@@ -1381,6 +1381,9 @@ class PlayerActivity :
     super.onResume()
     updateVolume()
     syncDecoderPreferenceIfChanged()
+    if (MpvCoreHealth.isWedged) {
+      onPlayerUnresponsive()
+    }
   }
 
   /**
@@ -1789,7 +1792,7 @@ class PlayerActivity :
         // Safety check: don't access MPV during cleanup
         if (!mpvInitialized || player.isExiting || isFinishing) return
 
-        val aspect = viewModel.videoOutAspect.value
+        val aspect = viewModel.videoOutAspect
         Log.d(TAG, "Video dimension changed: $property, aspect: $aspect")
         pipHelper.updatePictureInPictureParams()
         // Update orientation when video dimensions change (fixes Video orientation mode)
@@ -2175,7 +2178,7 @@ class PlayerActivity :
       lifecycleScope.launch {
         kotlinx.coroutines.delay(100)
         if (mpvInitialized && !player.isExiting && !isFinishing) {
-          val aspect = viewModel.videoOutAspect.value
+          val aspect = viewModel.videoOutAspect
           Log.d(TAG, "handleFileLoaded - Video mode, aspect after delay: $aspect")
           if (aspect != null && aspect > 0) {
             setOrientation()
@@ -3126,7 +3129,7 @@ class PlayerActivity :
         PlayerOrientation.Video -> {
           // For video orientation, use the cached property flow (never block
           // the main thread on a JNI read while the core may be wedged).
-          val aspect = viewModel.videoOutAspect.value
+          val aspect = viewModel.videoOutAspect
           Log.d(TAG, "setOrientation - Video mode: aspect=$aspect")
           if (aspect == null || aspect <= 0.0) {
             // Aspect not available yet - wait for video-params/aspect update
