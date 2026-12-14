@@ -2744,7 +2744,10 @@ class PlayerActivity :
     MpvConfigWriter.setPropertyDouble("video-zoom", state.videoZoom.toDouble())
     viewModel.setVideoZoom(state.videoZoom)
 
-    if (playerPreferences.savePositionOnQuit.get() && state.lastPosition != 0) {
+    // A recovery launch carries the exact position the poller last observed;
+    // the periodic checkpoint can be older, so it must not override it.
+    val isRecoveryLaunch = intent.getBooleanExtra(PlaybackRecovery.EXTRA_RECOVERY, false)
+    if (playerPreferences.savePositionOnQuit.get() && state.lastPosition != 0 && !isRecoveryLaunch) {
       MPVLib.setPropertyInt("time-pos", state.lastPosition)
     }
   }
