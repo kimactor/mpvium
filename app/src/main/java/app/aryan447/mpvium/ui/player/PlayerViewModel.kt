@@ -170,6 +170,9 @@ class PlayerViewModel(
   val pos by MPVLib.propInt["time-pos"].collectAsState(viewModelScope)
   val duration by MPVLib.propInt["duration"].collectAsState(viewModelScope)
 
+  @Volatile
+  private var lastSeekIssuedAtMs = 0L
+
   // High-precision position and duration for smooth seekbar
   private val _precisePosition = MutableStateFlow(0f)
   val precisePosition = _precisePosition.asStateFlow()
@@ -594,8 +597,6 @@ class PlayerViewModel(
   private var seekCoalesceJob: Job? = null
   private var lastScrubSeekUptimeMs = 0L
   private var lastSeekCommandUptimeMs = 0L
-  @Volatile
-  private var lastSeekIssuedAtMs = 0L
 
   private companion object {
     const val TAG = "PlayerViewModel"
