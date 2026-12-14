@@ -575,6 +575,8 @@ fun ModernPlayerControls(
         }
 
         // Seekbar track and timers
+        var wasPlayerAlreadyPaused by remember { mutableStateOf(false) }
+        var wasScrubbing by remember { mutableStateOf(false) }
         ModernSeekbarSection(
           position = position,
           duration = duration,
@@ -588,14 +590,27 @@ fun ModernPlayerControls(
             // drops large-file playback to roughly 12 fps while the finger is
             // down (18 seeks in a 3 s drag on SONE-614).
             if (!isScrubbing) {
-              if (paused) {
-                viewModel.seekTo(target.roundToInt(), isScrubbing = false)
-              } else {
+              val shouldResume =
+                if (wasScrubbing) !wasPlayerAlreadyPaused else !paused
+              if (shouldResume) {
                 viewModel.seekToAndResume(target.roundToInt())
+              } else {
+                viewModel.seekTo(target.roundToInt(), isScrubbing = false)
               }
+              wasScrubbing = false
             }
           },
-          onSeekingChanged = onSeekingChanged,
+          onSeekingChanged = { seeking ->
+            if (seeking) {
+              // Pause before the seek. Seeking while the AudioTrack is live is
+              // what triggers the Huawei audio HAL exception that wedges
+              // libmpv; the Classic layout already pauses on drag start.
+              wasScrubbing = true
+              wasPlayerAlreadyPaused = paused
+              if (!paused) viewModel.pause(transientPause = true)
+            }
+            onSeekingChanged(seeking)
+          },
           invertDuration = invertDuration,
           onToggleInvertDuration = onToggleInvertDuration,
         )

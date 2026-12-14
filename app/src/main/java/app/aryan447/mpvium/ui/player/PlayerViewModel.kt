@@ -319,6 +319,13 @@ class PlayerViewModel(
           MpvCoreHealth.reset()
           continue
         }
+        val sinceSeek = android.os.SystemClock.uptimeMillis() - lastSeekIssuedAtMs
+        if (sinceSeek < SEEK_WATCHDOG_GRACE_MS) {
+          if (sinceSeek in 1_000..2_000) {
+            android.util.Log.d(TAG, "Seek grace active (${sinceSeek}ms); deferring wedge check")
+          }
+          continue
+        }
         if (MpvCoreHealth.checkWedged()) {
           withContext(Dispatchers.Main) { host.onPlayerUnresponsive() }
         }
@@ -587,6 +594,8 @@ class PlayerViewModel(
   private var seekCoalesceJob: Job? = null
   private var lastScrubSeekUptimeMs = 0L
   private var lastSeekCommandUptimeMs = 0L
+  @Volatile
+  private var lastSeekIssuedAtMs = 0L
 
   private companion object {
     const val TAG = "PlayerViewModel"
@@ -606,6 +615,14 @@ class PlayerViewModel(
      * ao/audiotrack thread; pacing keeps the core from being hammered.
      */
     const val MIN_SEEK_INTERVAL_MS = 180L
+
+    /**
+     * After a seek, mpv may hold time-pos while the demuxer/decoder catches
+     * up. Do not let the wedge watchdog kill a healthy but slow seek; if
+     * progress still has not resumed after this grace, the core is wedged.
+     * Keep this below Huawei iAware's ~13 s kill window.
+     */
+    const val SEEK_WATCHDOG_GRACE_MS = 6_000L
 
     /**
      * Landing tolerance (seconds): on gesture release, mpv is already parked
@@ -1706,6 +1723,7 @@ class PlayerViewModel(
     val elapsed = android.os.SystemClock.uptimeMillis() - lastSeekCommandUptimeMs
     if (elapsed < MIN_SEEK_INTERVAL_MS) delay(MIN_SEEK_INTERVAL_MS - elapsed)
     lastSeekCommandUptimeMs = android.os.SystemClock.uptimeMillis()
+    lastSeekIssuedAtMs = lastSeekCommandUptimeMs
   }
 
   private fun coalesceSeek(offset: Int) {
