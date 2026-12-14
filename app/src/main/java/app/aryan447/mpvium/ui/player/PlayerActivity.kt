@@ -82,6 +82,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -709,19 +710,24 @@ class PlayerActivity :
         mediaPlaybackService = null
       }
 
-      // Wait for any pending save operation to complete before destroying MPV
-      // This prevents the race condition where the save coroutine tries to access
-      // MPV properties after MPVLib.destroy() has been called
+      // Wait briefly for any pending save operation to complete before destroying
+      // MPV. This prevents the race condition where the save coroutine tries to
+      // access MPV properties after MPVLib.destroy() has been called. The wait is
+      // bounded: when mpv's core is wedged the save's property reads never return,
+      // and an unbounded join here pinned the main thread and ANR'd the exit
+      // (2026-12-14). Skipping the last checkpoint beats an ANR.
       savePlaybackStateJob?.let { job ->
         Log.d(TAG, "Waiting for save playback state job to complete...")
-        runCatching {
-          // Use runBlocking to ensure we wait for the job to finish
-          // This is safe here as onDestroy is already on the main thread
+        val finished = runCatching {
           kotlinx.coroutines.runBlocking {
-            job.join()
+            withTimeoutOrNull(SAVE_JOB_JOIN_TIMEOUT_MS) { job.join() } != null
           }
+        }.getOrDefault(false)
+        if (finished) {
+          Log.d(TAG, "Save playback state job completed")
+        } else {
+          Log.w(TAG, "Save playback state job did not finish in time; continuing exit")
         }
-        Log.d(TAG, "Save playback state job completed")
       }
 
       cleanupMPV()
@@ -755,29 +761,49 @@ class PlayerActivity :
     // Don't cleanup MPV if we're doing manual background playback
     if (!isFinishing || isManualBackgroundPlayback) return
 
-    runCatching {
-      MPVLib.removeObserver(playerObserver)
+    // Run the whole MPV teardown off the main thread. When mpv's core is wedged
+    // (e.g. its audio output thread spinning on a dead AudioTrack after an audio
+    // HAL exception, 2026-12-14) every MPVLib call blocks forever, and running
+    // this sequence on the main thread ANR'd the exit. A watchdog joins the
+    // teardown job with a timeout: if it never finishes, the session is
+    // unrecoverable in this process (MPVLib is a process-global singleton), so
+    // restart the process -- the same escape hatch onTaskRemoved uses -- to stop
+    // the wedged threads burning CPU and give the next playback a clean slate.
+    val wasReady = isReady
+    val teardownJob = applicationScope.launch {
+      runCatching {
+        MPVLib.removeObserver(playerObserver)
 
-      if (isReady) {
-        // Pause playback first to reduce thread activity
-        MPVLib.setPropertyBoolean("pause", true)
+        if (wasReady) {
+          // Pause playback first to reduce thread activity
+          MPVLib.setPropertyBoolean("pause", true)
 
-        // Send quit command to gracefully shut down MPV
-        MPVLib.command("quit")
+          // Send quit command to gracefully shut down MPV
+          MPVLib.command("quit")
 
-        // Wait briefly for MPV to process quit and clean up internal threads
-        // This prevents race conditions where hardware UI threads try to access
-        // mutexes/queues that are destroyed by MPVLib.destroy()
-        // We use a short blocking wait here as onDestroy is already on the main thread
-        // and this ensures proper cleanup before activity destruction
-        Thread.sleep(100)
+          // Wait briefly for MPV to process quit and clean up internal threads.
+          // This prevents race conditions where hardware UI threads try to access
+          // mutexes/queues that are destroyed by MPVLib.destroy().
+          Thread.sleep(100)
+        }
+
+        // Now safe to destroy MPV as internal threads have had time to shut down
+        MPVLib.destroy()
+      }.onFailure { e ->
+        Log.e(TAG, "Error cleaning up MPV", e)
       }
+    }
+    mpvInitialized = false
 
-      // Now safe to destroy MPV as internal threads have had time to shut down
-      MPVLib.destroy()
-      mpvInitialized = false
-    }.onFailure { e ->
-      Log.e(TAG, "Error cleaning up MPV", e)
+    applicationScope.launch {
+      val finished = withTimeoutOrNull(MPV_TEARDOWN_TIMEOUT_MS) {
+        teardownJob.join()
+        true
+      }
+      if (finished == null) {
+        Log.e(TAG, "MPV teardown did not finish; player is wedged, restarting process")
+        android.os.Process.killProcess(android.os.Process.myPid())
+      }
     }
   }
 
@@ -811,8 +837,14 @@ class PlayerActivity :
       // OPTIMIZATION: Stop playback immediately if finishing to reduce cleanup overhead
       if (isFinishing && !isManualBackgroundPlayback) {
         viewModel.pause()
-        // Tell MPV to stop processing to reduce busywork during cleanup
-        MPVLib.command("stop")
+        // Tell MPV to stop processing to reduce busywork during cleanup.
+        // Fire-and-forget on IO: when mpv's core is wedged (e.g. its audio
+        // output thread spinning on a dead AudioTrack after an audio HAL
+        // exception) every MPVLib call blocks forever, and this blocking
+        // command on the main thread ANR'd the exit (2026-12-14).
+        applicationScope.launch {
+          runCatching { MPVLib.command("stop") }
+        }
       } else if (!isInPip && shouldPause) {
         wasPlayingBeforePause = !(viewModel.paused ?: true)
         viewModel.pause()
@@ -4280,6 +4312,19 @@ class PlayerActivity :
      * Default subtitle speed (1.0 = normal).
      */
     private const val DEFAULT_SUB_SPEED = 1.0
+
+    /**
+     * Maximum time (ms) onDestroy waits for a pending playback-state save job.
+     * Bounded so a wedged mpv, whose property reads never return, cannot pin the
+     * main thread into an ANR.
+     */
+    private const val SAVE_JOB_JOIN_TIMEOUT_MS = 2_000L
+
+    /**
+     * Maximum time (ms) the MPV teardown job may take before the player is
+     * considered wedged and the process is restarted.
+     */
+    private const val MPV_TEARDOWN_TIMEOUT_MS = 5_000L
 
     /**
      * General tag for logging from PlayerActivity.

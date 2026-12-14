@@ -19,3 +19,4 @@
 - One JAV performer scraped under several names no longer appears as separate people with split stats.
 - Starting a large video no longer risks a player UI stall while the decoder initializes.
 - Deleting a video outside the app now removes its JAV entry and cached cover the next time the JAV library opens.
+- When playback becomes unresponsive after seeking, the player no longer freezes the whole app: the back button keeps working and the player exits cleanly instead of hanging until you force-stop it.
