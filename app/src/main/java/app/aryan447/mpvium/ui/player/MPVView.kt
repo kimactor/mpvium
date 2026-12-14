@@ -147,6 +147,10 @@ class MPVView(
     // this view, so mpv.conf cannot choose a vo that would bypass it.
     setVo(if (decoderPreferences.gpuNext.get()) "gpu-next" else "gpu")
 
+    // Huawei's audiotrack HAL can wedge libmpv's ao thread after a seek.
+    // Test OpenSL ES as the audio output instead.
+    MpvConfigWriter.setOptionString("ao", "opensles")
+
     // Set GPU API context (Vulkan or OpenGL)
     if (decoderPreferences.useVulkan.get()) {
       MpvConfigWriter.setOptionString("gpu-context", "androidvk")
