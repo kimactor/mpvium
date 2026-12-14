@@ -848,7 +848,7 @@ class PlayerActivity :
     runCatching {
       val title = viewModel.currentMediaTitle.ifBlank { intent.getStringExtra("title") ?: "" }
       PlaybackRecovery
-        .save(this, intent, (viewModel.pos ?: 0) * MILLISECONDS_TO_SECONDS, title)
+        .save(this, intent, (viewModel.pos ?: 0).toLong() * MILLISECONDS_TO_SECONDS, title)
         ?.let { PlaybackRecovery.notifyInterrupted(this, it) }
     }.onFailure { Log.w(TAG, "Could not persist playback recovery", it) }
 
